@@ -161,6 +161,8 @@ class SearchBatch:
     spans: tuple[Finding, ...] = ()
     # (connector label, query) for each word search that returned a line or a miss.
     asked: tuple[tuple[str, str], ...] = ()
+    # (connector label, query) for each word search that timed out or failed.
+    failed: tuple[tuple[str, str], ...] = ()
 
 
 # A finished search stores one timeline line. The unit matches the connector lookback.
@@ -214,7 +216,8 @@ def gather(
         batch,
         _span_findings(settings, names, batch, started_at)
         + _query_findings(batch, follow)
-        + _gap_findings(batch, follow),
+        + _gap_findings(batch, follow)
+        + _fail_findings(batch, follow),
     )
     _log_search(names, batch)
     return batch
@@ -222,20 +225,29 @@ def gather(
 
 def _log_search(names: tuple[str, ...], batch: SearchBatch) -> None:
     log.info(
-        "search finished connectors=%s findings=%s misses=%s unchecked=%s spans=%s queries=%s",
+        "search finished connectors=%s findings=%s misses=%s unchecked=%s spans=%s queries=%s failed=%s",
         ",".join(names) or "-",
         len(batch.findings),
         len(batch.misses),
         len(batch.unchecked),
         len(batch.spans),
         len(batch.asked),
+        len(batch.failed),
     )
 
 
 def _with_spans(batch: SearchBatch, spans: tuple[Finding, ...]) -> SearchBatch:
     if not spans:
         return batch
-    return SearchBatch(batch.text, batch.findings, batch.misses, batch.unchecked, spans, batch.asked)
+    return SearchBatch(
+        batch.text,
+        batch.findings,
+        batch.misses,
+        batch.unchecked,
+        spans,
+        batch.asked,
+        batch.failed,
+    )
 
 
 def _span_findings(
@@ -327,6 +339,32 @@ def _gap_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]
         Finding(
             "timeline",
             f"{_QUERY_TITLES[label]} returned no lines for {_query_clause(words, follow)}.",
+            label,
+        )
+        for label, words in by_label.items()
+    )
+
+
+def _fail_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]:
+    """One timeline line for each log search that timed out or failed.
+
+    The sentence names only those queries. A query that returned a line, or
+    that finished with no lines, is left off. A source that was not checked
+    is left off too. GitHub and the metric are not word searches. This
+    sentence is built after the follow-up is chosen, so it is not searched
+    again.
+    """
+    by_label: dict[str, list[str]] = {}
+    for label, query in batch.failed:
+        if label not in _QUERY_TITLES or not query:
+            continue
+        words = by_label.setdefault(label, [])
+        if query not in words:
+            words.append(query)
+    return tuple(
+        Finding(
+            "timeline",
+            f"{_QUERY_TITLES[label]} did not finish {_query_clause(words, follow)}.",
             label,
         )
         for label, words in by_label.items()
@@ -488,7 +526,22 @@ def _merge(first: SearchBatch, second: SearchBatch) -> SearchBatch:
             continue
         seen_asked.add(item)
         asked.append(item)
-    return SearchBatch(text, tuple(findings), tuple(misses), tuple(unchecked), tuple(spans), tuple(asked))
+    failed = list(first.failed)
+    seen_failed = set(failed)
+    for item in second.failed:
+        if item in seen_failed:
+            continue
+        seen_failed.add(item)
+        failed.append(item)
+    return SearchBatch(
+        text,
+        tuple(findings),
+        tuple(misses),
+        tuple(unchecked),
+        tuple(spans),
+        tuple(asked),
+        tuple(failed),
+    )
 
 
 def _fold(word: str) -> str:
@@ -636,6 +689,7 @@ def _combine(blocks: list[tuple[str, str, str]]) -> SearchBatch:
     unchecked: list[str] = []
     unchecked_seen: set[str] = set()
     asked: list[tuple[str, str]] = []
+    failed: list[tuple[str, str]] = []
     for label, query, body in blocks:
         title = f"{label} {query}".strip()
         lines.append(f"{title}:")
@@ -664,11 +718,21 @@ def _combine(blocks: list[tuple[str, str, str]]) -> SearchBatch:
             if status not in unchecked_seen:
                 unchecked_seen.add(status)
                 unchecked.append(status)
+            if query and _failed_line(status):
+                failed.append((label, query))
             continue
         misses.append(title)
         if query:
             asked.append((label, query))
-    return SearchBatch("\n".join(lines), tuple(findings), tuple(misses), tuple(unchecked), (), tuple(asked))
+    return SearchBatch(
+        "\n".join(lines),
+        tuple(findings),
+        tuple(misses),
+        tuple(unchecked),
+        (),
+        tuple(asked),
+        tuple(failed),
+    )
 
 
 def _clip_finding(summary: str) -> str:
@@ -689,6 +753,21 @@ def _status_line(line: str) -> bool:
 def _miss_line(line: str) -> bool:
     head = line.strip().lower()
     return any(part in head for part in _MISS)
+
+
+# A query that was attempted and did not come back. A source that is not
+# configured stays unchecked and is not named as a failed query.
+_FAILED = (
+    "search failed",
+    "query failed",
+    "commit list failed",
+    "the call did not finish",
+)
+
+
+def _failed_line(line: str) -> bool:
+    head = line.strip().lower()
+    return any(part in head for part in _FAILED)
 
 
 def _source(label: str, summary: str) -> str:

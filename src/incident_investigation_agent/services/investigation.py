@@ -267,7 +267,7 @@ def _record_findings(store, findings) -> None:
 
 
 def _note_prompt(prompt: str, batch: SearchBatch) -> str:
-    """The span, the words, and any empty queries, then one copy of each matching line."""
+    """The span, the words, any empty queries, and any query that did not finish, then one copy of each matching line."""
     base = prompt.split(BRIEF_TAIL)[0].rstrip() if BRIEF_TAIL in prompt else prompt.rstrip()
     parts = [base, ""]
     if batch.spans:

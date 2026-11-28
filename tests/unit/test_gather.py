@@ -524,8 +524,10 @@ def test_a_query_that_does_not_finish_is_left_off_the_line(monkeypatch):
     assert [item.summary for item in batch.spans] == [
         "CloudWatch searched the last 60 minutes.",
         "CloudWatch searched timeout and 500, then 503.",
+        "CloudWatch did not finish timed out.",
     ]
     assert all("returned no lines" not in item.summary for item in batch.spans)
+    assert "timed out" not in batch.spans[1].summary.split("then", 1)[0]
 
 
 def test_a_query_that_returns_no_lines_is_named(monkeypatch):
@@ -550,6 +552,46 @@ def test_a_query_that_returns_no_lines_is_named(monkeypatch):
     assert "CloudWatch returned no lines for timed out and 500, then 503." in note
     assert "search_cloudwatch timed out" not in note
     assert note.index("returned no lines") < note.index("Matching lines:")
+
+
+def test_a_query_that_does_not_finish_is_named(monkeypatch):
+    def logs(_settings, _service, query, _limit, started_at=None):
+        if query == "timeout":
+            return "checkout-api: ERROR timeout status=503"
+        if query == "timed out":
+            return "No CloudWatch events matched 'timed out' in /aws/ecs/checkout-api during the last 60 minutes."
+        return "CloudWatch search failed: HTTP 503."
+
+    def commits(_settings, _service, started_at=None):
+        return "Commit list failed: HTTP 401."
+
+    monkeypatch.setattr(
+        "incident_investigation_agent.services.gather.cloudwatch.search_cloudwatch_logs",
+        logs,
+    )
+    monkeypatch.setattr(
+        "incident_investigation_agent.services.gather.github.list_commits",
+        commits,
+    )
+    settings = _settings(Path("examples/logs"), ("cloudwatch", "github"))
+    batch = gather(settings, "checkout-api")
+    assert [item.summary for item in batch.spans] == [
+        "CloudWatch searched the last 60 minutes.",
+        "CloudWatch searched timeout and timed out.",
+        "CloudWatch returned no lines for timed out.",
+        "CloudWatch did not finish 500, then 503.",
+    ]
+    assert all("GitHub did not finish" not in item.summary for item in batch.spans)
+    assert "Commit list failed: HTTP 401." in batch.unchecked
+    assert "CloudWatch search failed: HTTP 503." in batch.unchecked
+    note = _note_prompt("Incident: Checkout\nSearches run before this note is written.", batch)
+    assert "CloudWatch did not finish 500, then 503." in note
+    assert "search_cloudwatch 500" not in note
+    assert note.index("did not finish") < note.index("Matching lines:")
+    assert note.index("Matching lines:") < note.index("Sources that were not checked:")
+    from incident_investigation_agent.services.prompts import NOTE_PROMPT
+
+    assert "a query did not finish" in NOTE_PROMPT
 
 
 def test_the_note_is_told_which_words_were_searched():
