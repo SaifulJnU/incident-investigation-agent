@@ -26,6 +26,8 @@ log = logging.getLogger("incident_investigation_agent.gather")
 QUERIES = ("timeout", "timed out", "500")
 # A matching line stored on the case. A longer line keeps its start.
 FINDING_TEXT_LIMIT = 2000
+# The most lines one log search is asked to return. A full count says so.
+LINE_CAP = 20
 _CLIP = "..."
 _EXTRA_QUERIES = 3
 _EXTRA_VERSIONS = 2
@@ -163,6 +165,8 @@ class SearchBatch:
     asked: tuple[tuple[str, str], ...] = ()
     # (connector label, query) for each word search that timed out or failed.
     failed: tuple[tuple[str, str], ...] = ()
+    # (connector label, query, lines returned) for each word search that kept a line.
+    counts: tuple[tuple[str, str, int], ...] = ()
 
 
 # A finished search stores one timeline line. The unit matches the connector lookback.
@@ -216,6 +220,7 @@ def gather(
         batch,
         _span_findings(settings, names, batch, started_at)
         + _query_findings(batch, follow)
+        + _count_findings(batch, follow)
         + _gap_findings(batch, follow)
         + _fail_findings(batch, follow),
     )
@@ -225,7 +230,7 @@ def gather(
 
 def _log_search(names: tuple[str, ...], batch: SearchBatch) -> None:
     log.info(
-        "search finished connectors=%s findings=%s misses=%s unchecked=%s spans=%s queries=%s failed=%s",
+        "search finished connectors=%s findings=%s misses=%s unchecked=%s spans=%s queries=%s failed=%s counts=%s",
         ",".join(names) or "-",
         len(batch.findings),
         len(batch.misses),
@@ -233,6 +238,7 @@ def _log_search(names: tuple[str, ...], batch: SearchBatch) -> None:
         len(batch.spans),
         len(batch.asked),
         len(batch.failed),
+        len(batch.counts),
     )
 
 
@@ -247,6 +253,7 @@ def _with_spans(batch: SearchBatch, spans: tuple[Finding, ...]) -> SearchBatch:
         spans,
         batch.asked,
         batch.failed,
+        batch.counts,
     )
 
 
@@ -317,6 +324,71 @@ def _query_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ..
         Finding("timeline", f"{_QUERY_TITLES[label]} searched {_query_clause(words, follow)}.", label)
         for label, words in by_label.items()
     )
+
+
+def _count_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]:
+    """One timeline line for each log search that returned a line.
+
+    The sentence names how many lines each of those queries returned. Queries
+    with the same count that sit together share one clause. A query that
+    returned no lines, or that timed out or failed, is left off. A count of
+    ``LINE_CAP`` says that is the most this search keeps. GitHub and the
+    metric are not word searches. This sentence is built after the follow-up
+    is chosen, so it is not searched again.
+    """
+    by_label: dict[str, list[tuple[str, int]]] = {}
+    for label, query, count in batch.counts:
+        if label not in _QUERY_TITLES or not query or count < 1:
+            continue
+        pairs = by_label.setdefault(label, [])
+        if any(seen == query for seen, _count in pairs):
+            continue
+        pairs.append((query, count))
+    return tuple(
+        Finding(
+            "timeline",
+            f"{_QUERY_TITLES[label]} returned {_count_clause(pairs, follow)}.",
+            label,
+        )
+        for label, pairs in by_label.items()
+    )
+
+
+def _count_clause(pairs: list[tuple[str, int]], follow: str | None) -> str:
+    if follow and any(query == follow for query, _count in pairs):
+        head = [(query, count) for query, count in pairs if query != follow]
+        tail = [(query, count) for query, count in pairs if query == follow]
+        if head:
+            return f"{_join_counts(head)}, then {_join_counts(tail)}"
+        return _join_counts(tail)
+    return _join_counts(pairs)
+
+
+def _join_counts(pairs: list[tuple[str, int]]) -> str:
+    pieces = [_count_piece(queries, count) for queries, count in _count_groups(pairs)]
+    if len(pieces) == 1:
+        return pieces[0]
+    if len(pieces) == 2:
+        return f"{pieces[0]}, and {pieces[1]}"
+    return ", ".join(pieces[:-1]) + ", and " + pieces[-1]
+
+
+def _count_groups(pairs: list[tuple[str, int]]) -> list[tuple[list[str], int]]:
+    groups: list[tuple[list[str], int]] = []
+    for query, count in pairs:
+        if groups and groups[-1][1] == count:
+            groups[-1][0].append(query)
+        else:
+            groups.append(([query], count))
+    return groups
+
+
+def _count_piece(queries: list[str], count: int) -> str:
+    unit = "line" if count == 1 else "lines"
+    piece = f"{count} {unit} for {_join_queries(queries)}"
+    if count == LINE_CAP:
+        piece += ", which is the most this search keeps"
+    return piece
 
 
 def _gap_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]:
@@ -533,6 +605,13 @@ def _merge(first: SearchBatch, second: SearchBatch) -> SearchBatch:
             continue
         seen_failed.add(item)
         failed.append(item)
+    counts = list(first.counts)
+    seen_counts = {(label, query) for label, query, _count in counts}
+    for item in second.counts:
+        if item[:2] in seen_counts:
+            continue
+        seen_counts.add(item[:2])
+        counts.append(item)
     return SearchBatch(
         text,
         tuple(findings),
@@ -541,6 +620,7 @@ def _merge(first: SearchBatch, second: SearchBatch) -> SearchBatch:
         tuple(spans),
         tuple(asked),
         tuple(failed),
+        tuple(counts),
     )
 
 
@@ -604,10 +684,10 @@ def _jobs(
         for query in queries:
             if name in timed:
                 call = lambda query=query, function=function, started_at=started_at: function(
-                    settings, service, query, 20, started_at
+                    settings, service, query, LINE_CAP, started_at
                 )
             else:
-                call = lambda query=query, function=function: function(settings, service, query, 20)
+                call = lambda query=query, function=function: function(settings, service, query, LINE_CAP)
             jobs.append(_Job(label, query, call))
     return jobs
 
@@ -690,6 +770,7 @@ def _combine(blocks: list[tuple[str, str, str]]) -> SearchBatch:
     unchecked_seen: set[str] = set()
     asked: list[tuple[str, str]] = []
     failed: list[tuple[str, str]] = []
+    counts: list[tuple[str, str, int]] = []
     for label, query, body in blocks:
         title = f"{label} {query}".strip()
         lines.append(f"{title}:")
@@ -713,6 +794,7 @@ def _combine(blocks: list[tuple[str, str, str]]) -> SearchBatch:
         if hits:
             if query:
                 asked.append((label, query))
+                counts.append((label, query, hits))
             continue
         if status and not _miss_line(status):
             if status not in unchecked_seen:
@@ -732,6 +814,7 @@ def _combine(blocks: list[tuple[str, str, str]]) -> SearchBatch:
         (),
         tuple(asked),
         tuple(failed),
+        tuple(counts),
     )
 
 

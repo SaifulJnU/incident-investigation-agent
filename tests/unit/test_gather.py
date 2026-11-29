@@ -29,6 +29,11 @@ def test_local_searches_run_together_and_keep_hits():
             "Local logs searched timeout, timed out, and 500, then upstream.",
             "search_logs",
         ),
+        Finding(
+            "timeline",
+            "Local logs returned 1 line for timeout and timed out, and 2 lines for 500, then 1 line for upstream.",
+            "search_logs",
+        ),
     )
     assert len(summaries) == len(set(summaries))
 
@@ -346,6 +351,11 @@ def test_datadog_metric_is_a_symptom_and_is_not_asked_again(monkeypatch):
             "Datadog searched timeout, timed out, and 500, then 503.",
             "search_datadog",
         ),
+        Finding(
+            "timeline",
+            "Datadog returned 1 line for timeout, timed out, and 500, then 1 line for 503.",
+            "search_datadog",
+        ),
     )
 
 
@@ -371,6 +381,11 @@ def test_an_unset_datadog_metric_is_unchecked_and_the_logs_stay(monkeypatch):
         Finding(
             "timeline",
             "Datadog searched timeout, timed out, and 500, then vault.",
+            "search_datadog",
+        ),
+        Finding(
+            "timeline",
+            "Datadog returned 1 line for timeout, timed out, and 500, then 1 line for vault.",
             "search_datadog",
         ),
     )
@@ -446,6 +461,11 @@ def test_a_finished_search_names_the_span_ending_now(monkeypatch):
         Finding(
             "timeline",
             "CloudWatch searched timeout, timed out, and 500, then 503.",
+            "search_cloudwatch",
+        ),
+        Finding(
+            "timeline",
+            "CloudWatch returned 1 line for timeout, timed out, and 500, then 1 line for 503.",
             "search_cloudwatch",
         ),
     )
@@ -524,6 +544,7 @@ def test_a_query_that_does_not_finish_is_left_off_the_line(monkeypatch):
     assert [item.summary for item in batch.spans] == [
         "CloudWatch searched the last 60 minutes.",
         "CloudWatch searched timeout and 500, then 503.",
+        "CloudWatch returned 1 line for timeout and 500, then 1 line for 503.",
         "CloudWatch did not finish timed out.",
     ]
     assert all("returned no lines" not in item.summary for item in batch.spans)
@@ -545,6 +566,7 @@ def test_a_query_that_returns_no_lines_is_named(monkeypatch):
     assert [item.summary for item in batch.spans] == [
         "CloudWatch searched the last 60 minutes.",
         "CloudWatch searched timeout, timed out, and 500, then 503.",
+        "CloudWatch returned 1 line for timeout.",
         "CloudWatch returned no lines for timed out and 500, then 503.",
     ]
     assert "search_cloudwatch returned:" not in batch.text
@@ -578,6 +600,7 @@ def test_a_query_that_does_not_finish_is_named(monkeypatch):
     assert [item.summary for item in batch.spans] == [
         "CloudWatch searched the last 60 minutes.",
         "CloudWatch searched timeout and timed out.",
+        "CloudWatch returned 1 line for timeout.",
         "CloudWatch returned no lines for timed out.",
         "CloudWatch did not finish 500, then 503.",
     ]
@@ -592,6 +615,59 @@ def test_a_query_that_does_not_finish_is_named(monkeypatch):
     from incident_investigation_agent.services.prompts import NOTE_PROMPT
 
     assert "a query did not finish" in NOTE_PROMPT
+
+
+def test_a_query_names_how_many_lines_it_returned(monkeypatch):
+    def logs(_settings, _service, query, limit, started_at=None):
+        assert limit == 20
+        if query == "timed out":
+            return "No CloudWatch events matched 'timed out' in /aws/ecs/checkout-api during the last 60 minutes."
+        if query == "500":
+            return "\n".join(f"checkout-api: ERROR 500 line {i}" for i in range(limit))
+        if query == "503":
+            return "checkout-api: ERROR 503 once"
+        return "checkout-api: ERROR timeout status=503"
+
+    def commits(_settings, _service, started_at=None):
+        return "acme/checkout-api abc1234 2026-09-23T12:00:00Z ship the vault timeout"
+
+    def metric(_settings, _service, started_at=None):
+        return (
+            "datadog metric service:checkout-api trace.servlet.request.errors: "
+            "last=12 peak=40 during the last 60 minutes."
+        )
+
+    monkeypatch.setattr(
+        "incident_investigation_agent.services.gather.cloudwatch.search_cloudwatch_logs",
+        logs,
+    )
+    monkeypatch.setattr(
+        "incident_investigation_agent.services.gather.github.list_commits",
+        commits,
+    )
+    monkeypatch.setattr(
+        "incident_investigation_agent.services.gather.datadog.query_datadog_metric",
+        metric,
+    )
+    settings = _settings(Path("examples/logs"), ("cloudwatch", "github", "datadog"))
+    batch = gather(settings, "checkout-api")
+    count = (
+        "CloudWatch returned 1 line for timeout, and 20 lines for 500, "
+        "which is the most this search keeps, then 1 line for 503."
+    )
+    assert count in [item.summary for item in batch.spans]
+    assert "timed out" not in count
+    assert any("returned no lines for timed out" in item.summary for item in batch.spans)
+    assert all(not item.summary.startswith("GitHub returned") for item in batch.spans)
+    assert all("Datadog returned" not in item.summary for item in batch.spans)
+    assert "search_cloudwatch keeps:" not in batch.text
+    assert "search_cloudwatch lines:" not in batch.text
+    note = _note_prompt("Incident: Checkout\nSearches run before this note is written.", batch)
+    assert count in note
+    assert note.index(count) < note.index("Matching lines:")
+    from incident_investigation_agent.services.prompts import NOTE_PROMPT
+
+    assert "how many lines a query returned" in NOTE_PROMPT
 
 
 def test_the_note_is_told_which_words_were_searched():
