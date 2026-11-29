@@ -11,13 +11,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from incident_investigation_agent.core.config import Settings, enabled_connectors
-from incident_investigation_agent.infrastructure.connectors import (
-    cloudwatch,
-    datadog,
-    github,
-    local_logs,
-    loki,
-    mcp,
+from incident_investigation_agent.infrastructure.connectors.catalog import (
+    ordered,
+    span_order,
+    word_titles,
 )
 from incident_investigation_agent.infrastructure.connectors.window import during, search_span
 
@@ -169,25 +166,6 @@ class SearchBatch:
     counts: tuple[tuple[str, str, int], ...] = ()
 
 
-# A finished search stores one timeline line. The unit matches the connector lookback.
-# Logs and the Datadog metric share one line. Local logs and MCP have no time index.
-_SPAN_SOURCES = (
-    ("cloudwatch", ("search_cloudwatch",), "CloudWatch", "cloudwatch_lookback_minutes", "minutes"),
-    ("datadog", ("search_datadog", "query_datadog_metric"), "Datadog", "datadog_lookback_minutes", "minutes"),
-    ("loki", ("search_loki",), "Loki", "loki_lookback_minutes", "minutes"),
-    ("github", ("list_recent_commits",), "GitHub", "github_lookback_hours", "hours"),
-)
-
-# A finished word search stores one timeline line. GitHub and the metric are not word searches.
-_QUERY_TITLES = {
-    "search_logs": "Local logs",
-    "search_cloudwatch": "CloudWatch",
-    "search_datadog": "Datadog",
-    "search_loki": "Loki",
-    "search_mcp": "MCP",
-}
-
-
 def gather(
     settings: Settings,
     service: str | None,
@@ -210,19 +188,19 @@ def gather(
             service,
             names,
             (follow,),
-            include_github=False,
-            include_metric=False,
+            include_once=False,
             started_at=started_at,
         )
         if more:
             batch = _merge(batch, _combine(_collect(more, timeout)))
+    titles = word_titles(settings)
     batch = _with_spans(
         batch,
         _span_findings(settings, names, batch, started_at)
-        + _query_findings(batch, follow)
-        + _count_findings(batch, follow)
-        + _gap_findings(batch, follow)
-        + _fail_findings(batch, follow),
+        + _query_findings(batch, follow, titles)
+        + _count_findings(batch, follow, titles)
+        + _gap_findings(batch, follow, titles)
+        + _fail_findings(batch, follow, titles),
     )
     _log_search(names, batch)
     return batch
@@ -269,19 +247,23 @@ def _span_findings(
     not checked does not get a line. The follow-up search has already been
     chosen, so this sentence is not searched again.
     """
-    enabled = set(names)
     findings: list[Finding] = []
-    for name, labels, title, attr, unit in _SPAN_SOURCES:
-        if name not in enabled:
+    for connector in span_order(names):
+        spanned = [search for search in connector.searches if search.span]
+        if not spanned:
             continue
+        labels = tuple(search.label for search in spanned)
         source = _finished_source(batch, labels)
         if source is None:
             continue
-        length = getattr(settings, attr)
-        lookback = timedelta(hours=length) if unit == "hours" else timedelta(minutes=length)
+        first = spanned[0]
+        if not first.span_attr or not hasattr(settings, first.span_attr):
+            continue
+        length = getattr(settings, first.span_attr)
+        lookback = timedelta(hours=length) if first.span_unit == "hours" else timedelta(minutes=length)
         start, _end, anchored = search_span(started_at, lookback)
-        span = during(f"{length} {unit}", anchored, start)
-        findings.append(Finding("timeline", f"{title} searched {span}.", source))
+        span = during(f"{length} {first.span_unit}", anchored, start)
+        findings.append(Finding("timeline", f"{connector.title} searched {span}.", source))
     return tuple(findings)
 
 
@@ -305,7 +287,9 @@ def _finished_source(batch: SearchBatch, labels: tuple[str, ...]) -> str | None:
     return found
 
 
-def _query_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]:
+def _query_findings(
+    batch: SearchBatch, follow: str | None, titles: dict[str, str]
+) -> tuple[Finding, ...]:
     """One timeline line for each log search that finished at least one query.
 
     The sentence names only the queries that returned a line or a miss. A query
@@ -315,18 +299,20 @@ def _query_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ..
     """
     by_label: dict[str, list[str]] = {}
     for label, query in batch.asked:
-        if label not in _QUERY_TITLES or not query:
+        if label not in titles or not query:
             continue
         words = by_label.setdefault(label, [])
         if query not in words:
             words.append(query)
     return tuple(
-        Finding("timeline", f"{_QUERY_TITLES[label]} searched {_query_clause(words, follow)}.", label)
+        Finding("timeline", f"{titles[label]} searched {_query_clause(words, follow)}.", label)
         for label, words in by_label.items()
     )
 
 
-def _count_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]:
+def _count_findings(
+    batch: SearchBatch, follow: str | None, titles: dict[str, str]
+) -> tuple[Finding, ...]:
     """One timeline line for each log search that returned a line.
 
     The sentence names how many lines each of those queries returned. Queries
@@ -338,7 +324,7 @@ def _count_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ..
     """
     by_label: dict[str, list[tuple[str, int]]] = {}
     for label, query, count in batch.counts:
-        if label not in _QUERY_TITLES or not query or count < 1:
+        if label not in titles or not query or count < 1:
             continue
         pairs = by_label.setdefault(label, [])
         if any(seen == query for seen, _count in pairs):
@@ -347,7 +333,7 @@ def _count_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ..
     return tuple(
         Finding(
             "timeline",
-            f"{_QUERY_TITLES[label]} returned {_count_clause(pairs, follow)}.",
+            f"{titles[label]} returned {_count_clause(pairs, follow)}.",
             label,
         )
         for label, pairs in by_label.items()
@@ -391,7 +377,9 @@ def _count_piece(queries: list[str], count: int) -> str:
     return piece
 
 
-def _gap_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]:
+def _gap_findings(
+    batch: SearchBatch, follow: str | None, titles: dict[str, str]
+) -> tuple[Finding, ...]:
     """One timeline line for each log search that finished with no lines.
 
     The sentence names only the queries that returned a miss. A query that
@@ -402,7 +390,7 @@ def _gap_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]
     by_label: dict[str, list[str]] = {}
     for miss in batch.misses:
         label, _, query = miss.partition(" ")
-        if label not in _QUERY_TITLES or not query:
+        if label not in titles or not query:
             continue
         words = by_label.setdefault(label, [])
         if query not in words:
@@ -410,14 +398,16 @@ def _gap_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]
     return tuple(
         Finding(
             "timeline",
-            f"{_QUERY_TITLES[label]} returned no lines for {_query_clause(words, follow)}.",
+            f"{titles[label]} returned no lines for {_query_clause(words, follow)}.",
             label,
         )
         for label, words in by_label.items()
     )
 
 
-def _fail_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...]:
+def _fail_findings(
+    batch: SearchBatch, follow: str | None, titles: dict[str, str]
+) -> tuple[Finding, ...]:
     """One timeline line for each log search that timed out or failed.
 
     The sentence names only those queries. A query that returned a line, or
@@ -428,7 +418,7 @@ def _fail_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...
     """
     by_label: dict[str, list[str]] = {}
     for label, query in batch.failed:
-        if label not in _QUERY_TITLES or not query:
+        if label not in titles or not query:
             continue
         words = by_label.setdefault(label, [])
         if query not in words:
@@ -436,7 +426,7 @@ def _fail_findings(batch: SearchBatch, follow: str | None) -> tuple[Finding, ...
     return tuple(
         Finding(
             "timeline",
-            f"{_QUERY_TITLES[label]} did not finish {_query_clause(words, follow)}.",
+            f"{titles[label]} did not finish {_query_clause(words, follow)}.",
             label,
         )
         for label, words in by_label.items()
@@ -636,6 +626,8 @@ def _fold(word: str) -> str:
 class _Job:
     label: str
     query: str
+    failure: str
+    kind: str
     call: object
 
 
@@ -644,55 +636,47 @@ def _jobs(
     service: str | None,
     names: tuple[str, ...],
     queries: tuple[str, ...],
-    include_github: bool = True,
-    include_metric: bool = True,
+    include_once: bool = True,
     started_at: datetime | None = None,
 ):
+    """One job per enabled search. A search that does not repeat is skipped on the follow-up."""
     jobs = []
-    searchers = {
-        "local_logs": ("search_logs", local_logs.search_local_logs),
-        "cloudwatch": ("search_cloudwatch", cloudwatch.search_cloudwatch_logs),
-        "datadog": ("search_datadog", datadog.search_datadog_logs),
-        "loki": ("search_loki", loki.search_loki_logs),
-        "mcp": ("search_mcp", mcp.search_mcp),
-    }
-    timed = {"cloudwatch", "datadog", "loki"}
-    for name in names:
-        if name == "github":
-            if include_github:
-                jobs.append(
-                    _Job(
-                        "list_recent_commits",
-                        "",
-                        lambda started_at=started_at: github.list_commits(
-                            settings, service, started_at=started_at
-                        ),
-                    )
-                )
-            continue
-        if name == "datadog" and include_metric:
+    for connector in ordered(names):
+        once = [search for search in connector.searches if not search.repeats]
+        words = [search for search in connector.searches if search.repeats]
+        for search in once:
+            if not include_once:
+                continue
+            call = search.call
             jobs.append(
                 _Job(
-                    "query_datadog_metric",
+                    search.label,
                     "",
-                    lambda started_at=started_at: datadog.query_datadog_metric(
-                        settings, service, started_at=started_at
+                    search.failure,
+                    search.kind,
+                    lambda call=call, started_at=started_at: call(
+                        settings, service, "", LINE_CAP, started_at
                     ),
                 )
             )
-        label, function = searchers[name]
-        for query in queries:
-            if name in timed:
-                call = lambda query=query, function=function, started_at=started_at: function(
-                    settings, service, query, LINE_CAP, started_at
+        for search in words:
+            call = search.call
+            for query in queries:
+                jobs.append(
+                    _Job(
+                        search.label,
+                        query,
+                        search.failure,
+                        search.kind,
+                        lambda query=query, call=call, started_at=started_at: call(
+                            settings, service, query, LINE_CAP, started_at
+                        ),
+                    )
                 )
-            else:
-                call = lambda query=query, function=function: function(settings, service, query, LINE_CAP)
-            jobs.append(_Job(label, query, call))
     return jobs
 
 
-def _collect(jobs: list[_Job], timeout: float) -> list[tuple[str, str, str]]:
+def _collect(jobs: list[_Job], timeout: float) -> list[tuple[str, str, str, str]]:
     """Run every search, and stop waiting when one call passes the timeout.
 
     The pool worker joins a daemon thread. A stuck socket cannot hold that
@@ -706,7 +690,7 @@ def _collect(jobs: list[_Job], timeout: float) -> list[tuple[str, str, str]]:
         bodies = [future.result() for future in futures]
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
-    blocks: list[tuple[str, str, str]] = []
+    blocks: list[tuple[str, str, str, str]] = []
     for job, body in zip(jobs, bodies):
         if body is None:
             log.warning(
@@ -715,9 +699,9 @@ def _collect(jobs: list[_Job], timeout: float) -> list[tuple[str, str, str]]:
                 job.query or "-",
                 timeout,
             )
-            blocks.append((job.label, job.query, _timeout_text(job.label, timeout)))
+            blocks.append((job.label, job.query, _timeout_text(job.failure, timeout), job.kind))
             continue
-        blocks.append((job.label, job.query, body))
+        blocks.append((job.label, job.query, body, job.kind))
     return blocks
 
 
@@ -746,22 +730,24 @@ def _wait(context: contextvars.Context, call, timeout: float):
     return None
 
 
-def _timeout_text(label: str, timeout: float) -> str:
-    prefix = {
-        "search_logs": "Log search failed",
-        "search_cloudwatch": "CloudWatch search failed",
-        "search_datadog": "Datadog search failed",
-        "query_datadog_metric": "Datadog metric query failed",
-        "search_loki": "Loki search failed",
-        "search_mcp": "MCP search failed",
-        "list_recent_commits": "Commit list failed",
-    }.get(label, "Search failed")
+def _timeout_text(failure: str, timeout: float) -> str:
+    prefix = failure or "Search failed"
     seconds = int(timeout) if float(timeout).is_integer() else timeout
     unit = "second" if seconds == 1 else "seconds"
     return f"{prefix}: the call did not finish within {seconds} {unit}."
 
 
-def _combine(blocks: list[tuple[str, str, str]]) -> SearchBatch:
+def _block(block: tuple) -> tuple[str, str, str, str]:
+    """Tests pass three fields. A live search also names the evidence kind."""
+    if len(block) == 4:
+        label, query, body, kind = block
+        return label, query, body, kind or "log"
+    label, query, body = block
+    kind = {"list_recent_commits": "change", "query_datadog_metric": "symptom"}.get(label, "log")
+    return label, query, body, kind
+
+
+def _combine(blocks: list[tuple]) -> SearchBatch:
     lines: list[str] = []
     findings: list[Finding] = []
     seen: set[str] = set()
@@ -771,11 +757,11 @@ def _combine(blocks: list[tuple[str, str, str]]) -> SearchBatch:
     asked: list[tuple[str, str]] = []
     failed: list[tuple[str, str]] = []
     counts: list[tuple[str, str, int]] = []
-    for label, query, body in blocks:
+    for block in blocks:
+        label, query, body, kind = _block(block)
         title = f"{label} {query}".strip()
         lines.append(f"{title}:")
         lines.append(body.strip() or "(empty)")
-        kind = {"list_recent_commits": "change", "query_datadog_metric": "symptom"}.get(label, "log")
         hits = 0
         status = ""
         for raw in body.splitlines():

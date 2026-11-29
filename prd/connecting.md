@@ -1,0 +1,100 @@
+# Connect Case file
+
+Case file does not replace the systems a company already runs. It reads them, then writes the note in its own database. Turn on the systems this company has. Leave the rest off.
+
+The console does not change when the list changes. The model does not choose the searches.
+
+## Choose the list
+
+`APP_ENV=prod` searches CloudWatch, Datadog, Loki, and GitHub. Set `CONNECTORS` to replace that list.
+
+```text
+CONNECTORS=cloudwatch,github
+```
+
+`APP_ENV=local` searches `LOG_DIR/<service>` unless `CONNECTORS` names something else. `mcp` and `http` stay off until the list names them. An unknown name fails at startup.
+
+| You already have | Turn on | Settings |
+| --- | --- | --- |
+| CloudWatch Logs | `cloudwatch` | `CLOUDWATCH_LOG_GROUP_PREFIX` or `CLOUDWATCH_LOG_GROUPS`. The worker role needs `logs:FilterLogEvents`. A checkout case reads that prefix plus `checkout-api`. |
+| Datadog | `datadog` | `DATADOG_API_KEY`, `DATADOG_APP_KEY`. `DATADOG_METRIC` is optional. `SERVICE` in that query is this case's service, and the query has to name it. |
+| Grafana Loki | `loki` | `LOKI_URL`, `LOKI_TOKEN`. The label is `{service="checkout-api"}`. |
+| GitHub | `github` | `GITHUB_TOKEN`, and `GITHUB_ORG` or `GITHUB_REPOS`. The call lists commits. It does not open or change a pull request. |
+| Log files | `local_logs` | `LOG_DIR/<service>`. A checkout case cannot read the payments directory. |
+| An MCP tool server | `mcp` | `MCP_URL`, `MCP_TOOLS=checkout-api=search_checkout`. `MCP_TOKEN` when the server requires one. |
+| A search API | `http` | `HTTP_URL`, `HTTP_TOKEN`, `HTTP_QUERY`. See below. |
+
+The model is a separate plug: `MODEL_PROVIDER=ollama` or `MODEL_PROVIDER=bedrock`. Production login is `AUTH_MODE=oidc`. `AUTH_MODE=dev` is refused when `APP_ENV=prod`.
+
+## A search API you already have
+
+`http` is for one endpoint you control, or a small proxy in front of a product whose own API is different. The worker POSTs JSON and reads plain text, one hit per line.
+
+```text
+CONNECTORS=github,http
+HTTP_URL=https://logs.example.com/search
+HTTP_TOKEN=replace-me
+HTTP_QUERY=service:{service} {query}
+HTTP_NAME=Splunk
+```
+
+The body is `service`, `query`, `q`, and `limit`. `q` is `HTTP_QUERY` with `{service}` and `{query}` filled in. Both placeholders are required. The rendered query has to contain the case service, so a checkout case cannot search payments.
+
+```http
+POST /search
+Authorization: Bearer <HTTP_TOKEN>
+Content-Type: application/json
+
+{"service":"checkout-api","query":"timeout","q":"service:checkout-api timeout","limit":20}
+```
+
+Return plain text. An empty body is recorded as no lines. This search has no lookback of its own. The endpoint decides the window, and the case does not claim a span it did not set. `HTTP_NAME` is the word on the timeline, such as `Splunk`.
+
+A second product that does not speak this JSON needs the module below, or an MCP server that already wraps it.
+
+## A system this product does not ship
+
+Put a module in the image you deploy. Point `CONNECTOR_MODULE` at it, and name it in `CONNECTORS`.
+
+```python
+from incident_investigation_agent.infrastructure.connectors.catalog import Connector, Search
+
+def search(settings, service, query, limit, started_at):
+    return f"{service}: ERROR {query}"
+
+CONNECTOR = Connector(
+    name="splunk",
+    title="Splunk",
+    searches=(
+        Search(
+            label="search_splunk",
+            kind="log",
+            failure="Splunk search failed",
+            call=search,
+        ),
+    ),
+)
+```
+
+```text
+CONNECTOR_MODULE=company.splunk
+CONNECTORS=splunk,github
+```
+
+`search` returns text. `kind` is `log`, `change`, or `symptom`. The label is one word. The call is read-only: it must not commit, push, restart, or roll back. Gather stores the text. It does not give the module a way to write the case except by that text.
+
+`started_at` is the case start when the search wants a window. Local logs, MCP, and HTTP ignore it.
+
+## Security
+
+The worker searches and records. It cannot commit, push, restart, or roll back. A person marks the case mitigated or resolved.
+
+- Secrets stay in the environment or the platform secret store. They are not written on the case. A failed run and a quoted line replace configured tokens, a bearer token, a GitHub token, an AWS access key, and a password in a URL with `[redacted]`.
+- `HTTP_TOKEN` and `MCP_TOKEN` are request headers. Put neither in the URL. A URL with a user and password is refused.
+- `HTTP_URL` is `https`, except `http://127.0.0.1` or `http://localhost` when `APP_ENV` is not `prod`. A redirect is not followed, so the token is not sent to a second host.
+- `HTTP_QUERY`, a Datadog metric, and an MCP tool have to name this case's service. A checkout case does not call a payments tool or read a payments metric.
+- MCP calls one tool from `MCP_TOOLS` for this service. A tool whose name means commit, push, restart, roll back, delete, or another write is not called.
+- A missing setting fails that source and says which variable to set. The other sources are kept. A call still running after `CONNECTOR_TIMEOUT_SECONDS` (15) is that same failure.
+- No token is 401. A service outside the grant is 403. Another service's case is 404.
+- `CONNECTOR_MODULE` is code in your image, chosen by the operator. It is not a URL and not a field on the case. It runs inside the worker, so review it as you would review the worker.
+- Each company runs its own database. Do not add a tenant column. Do not send incidents to a vendor as the way to use this product.

@@ -16,7 +16,8 @@ from incident_investigation_agent.db.session import database_ready
 from incident_investigation_agent.infrastructure.redact import configured_secrets, redact
 from incident_investigation_agent.repositories.cases import DbCaseStore, move_status
 from incident_investigation_agent.services.agent import build_note_agent
-from incident_investigation_agent.services.gather import SearchBatch, _QUERY_TITLES, gather
+from incident_investigation_agent.infrastructure.connectors.catalog import word_labels
+from incident_investigation_agent.services.gather import SearchBatch, gather
 from incident_investigation_agent.domain.evidence import EvidenceStore
 from incident_investigation_agent.services.report import (
     BRIEF_TAIL,
@@ -291,7 +292,7 @@ def _note_prompt(prompt: str, batch: SearchBatch) -> str:
 
 def _other_misses(misses: tuple[str, ...]) -> tuple[str, ...]:
     """Word-search misses are already a timeline sentence. Keep the rest."""
-    return tuple(miss for miss in misses if miss.split(" ", 1)[0] not in _QUERY_TITLES)
+    return tuple(miss for miss in misses if miss.split(" ", 1)[0] not in word_labels())
 
 
 def _finish(

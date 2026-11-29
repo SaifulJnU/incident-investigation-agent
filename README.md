@@ -35,7 +35,7 @@ Severity is `sev1` through `sev4`. Paging stays in the existing alert tool.
 
 | Part | In this build |
 | --- | --- |
-| Search | 4 production systems (CloudWatch, Datadog, Loki, and GitHub), or a local log folder. Datadog can also read one metric named by `DATADOG_METRIC`. MCP stays off until `CONNECTORS` includes it |
+| Search | 4 production systems (CloudWatch, Datadog, Loki, and GitHub), a local log folder, an HTTP search the company already runs, or one module of its own. Datadog can also read one metric named by `DATADOG_METRIC`. MCP and HTTP stay off until `CONNECTORS` includes them |
 | Model | Amazon Bedrock in production, Ollama locally. The console does not change |
 | Login | Company identity provider in production (OIDC, PKCE). The demo username and password start only when `APP_ENV=local`. Production refuses to start with `AUTH_MODE=dev` |
 | Access | No token is 401. A service the token does not grant is 403. Another service's case is 404 |
@@ -49,7 +49,7 @@ Severity is `sev1` through `sev4`. Paging stays in the existing alert tool.
 | Probes | `/api/live` is 200 when the process is up. `/api/ready` is 503 while it waits on the database. `/api/health` reports the worker down only when every heartbeat is missing or stale, and it says how many heartbeats are fresh. `/api/metrics` counts the queue and the fresh workers, and it does not include case text. `/metrics` repeats those counts as Prometheus text |
 | Case list | 50 cases a page, newest start first. Older cases loads the next page. A stored finding is at most 2000 characters |
 | Case page | The incident note sits under the brief, with how long it took. Below that, one record lists status, evidence, and each note in time order |
-| Tests | 140 automated tests for access, connectors, the API, the worker, and the command line |
+| Tests | 150 automated tests for access, connectors, the API, the worker, and the command line |
 | Stack | Python, FastAPI, Postgres, Alembic, React |
 
 ## Run it
@@ -78,3 +78,7 @@ pytest
 ```
 
 Production sets `APP_ENV=prod`, `MODEL_PROVIDER=bedrock`, and `AUTH_MODE=oidc`, and turns on only the systems this company uses with `CONNECTORS`.
+
+## Connect the systems you have
+
+`CONNECTORS` is the list. Leave out a system this company does not run. A search API you already have is `http`. A system that needs its own code is one module, `CONNECTOR_MODULE`. The steps and the security limits are in [prd/connecting.md](prd/connecting.md).

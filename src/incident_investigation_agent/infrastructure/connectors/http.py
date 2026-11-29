@@ -1,10 +1,10 @@
-"""HTTP JSON for read-only connectors. Secrets stay in request headers."""
+"""HTTP for read-only connectors. Secrets stay in request headers."""
 
 from __future__ import annotations
 
 import json
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from incident_investigation_agent.infrastructure.redact import redact
 
@@ -44,6 +44,49 @@ def request_json(
         return json.loads(raw)
     except json.JSONDecodeError:
         raise ConnectorError("The service returned a response that was not JSON.") from None
+
+
+class _StopRedirect(HTTPRedirectHandler):
+    """A redirect would send the bearer token to a second host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ConnectorError("The endpoint redirected, so the call was stopped.")
+
+
+def request_text(
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    payload: dict | None = None,
+    timeout: float = 15,
+    limit_bytes: int = 65536,
+) -> str:
+    """POST JSON and return the body. A redirect is not followed."""
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    req_headers = {
+        "Accept": "text/plain, application/json",
+        "User-Agent": "case-file",
+    }
+    if headers:
+        req_headers.update(headers)
+    if data is not None:
+        req_headers["Content-Type"] = "application/json"
+    request = Request(url, data=data, headers=req_headers, method="POST")
+    opener = build_opener(_StopRedirect)
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            raw = response.read(limit_bytes)
+    except ConnectorError:
+        raise
+    except HTTPError as exc:
+        detail = _redact(exc.read().decode("utf-8", errors="replace")[:300], req_headers)
+        raise ConnectorError(f"HTTP {exc.code}. {detail}") from None
+    except URLError as exc:
+        reason = _redact(str(exc.reason), req_headers)
+        raise ConnectorError(f"Could not reach the service ({reason}).") from None
+    except OSError:
+        raise ConnectorError("Could not reach the service.") from None
+    return raw.decode("utf-8", errors="replace")
 
 
 def _redact(text: str, headers: dict[str, str]) -> str:

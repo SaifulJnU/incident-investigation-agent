@@ -6,8 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-# local_logs reads LOG_DIR. The others read company systems when APP_ENV=prod.
-KNOWN_CONNECTORS = ("local_logs", "cloudwatch", "datadog", "loki", "github", "mcp")
+# local_logs reads LOG_DIR. Production searches the company systems below.
+# http and mcp stay off until CONNECTORS names them. A company module can add one more.
 PRODUCTION_CONNECTORS = ("cloudwatch", "datadog", "loki", "github")
 
 
@@ -30,14 +30,17 @@ def _int_env(name: str, default: int, low: int, high: int) -> int:
 
 
 def parse_connectors(raw: str) -> tuple[str, ...]:
+    from incident_investigation_agent.infrastructure.connectors.catalog import known_names
+
+    known = known_names()
     names: list[str] = []
     for part in raw.split(","):
         name = part.strip().lower()
         if not name:
             continue
-        if name not in KNOWN_CONNECTORS:
-            known = ", ".join(KNOWN_CONNECTORS)
-            raise ValueError(f"Unknown connector {name!r}. Known connectors: {known}.")
+        if name not in known:
+            listed = ", ".join(known)
+            raise ValueError(f"Unknown connector {name!r}. Known connectors: {listed}.")
         if name not in names:
             names.append(name)
     return tuple(names)
@@ -137,6 +140,11 @@ class Settings:
     mcp_url: str = ""
     mcp_token: str = ""
     mcp_tools: str = ""
+    http_url: str = ""
+    http_token: str = ""
+    http_query: str = "service:{service} {query}"
+    http_name: str = "HTTP"
+    connector_module: str = ""
     connector_timeout_seconds: int = 15
     run_timeout_minutes: int = 20
     max_queued_runs: int = 32
@@ -164,6 +172,16 @@ class Settings:
                 "AUTH_MODE=dev is only for the local demo. "
                 "APP_ENV=prod requires AUTH_MODE=oidc."
             )
+        module = _env("CONNECTOR_MODULE", "")
+        if module:
+            from incident_investigation_agent.infrastructure.connectors.catalog import (
+                load_connector_module,
+            )
+
+            load_connector_module(module)
+        from incident_investigation_agent.infrastructure.connectors.http_api import clean_http_name
+
+        http_name = clean_http_name(_env("HTTP_NAME", "HTTP"))
         connectors = parse_connectors(_env("CONNECTORS", ""))
         issuer = _env("OIDC_ISSUER", "")
         audience = _env("OIDC_AUDIENCE", "case-file")
@@ -227,6 +245,11 @@ class Settings:
             mcp_url=_env("MCP_URL", "").rstrip("/"),
             mcp_token=_env("MCP_TOKEN", ""),
             mcp_tools=_env("MCP_TOOLS", ""),
+            http_url=_env("HTTP_URL", "").rstrip("/"),
+            http_token=_env("HTTP_TOKEN", ""),
+            http_query=_env("HTTP_QUERY", "service:{service} {query}"),
+            http_name=http_name,
+            connector_module=module,
             connector_timeout_seconds=_int_env("CONNECTOR_TIMEOUT_SECONDS", 15, 1, 60),
             run_timeout_minutes=_int_env("RUN_TIMEOUT_MINUTES", 20, 1, 240),
             max_queued_runs=_int_env("MAX_QUEUED_RUNS", 32, 1, 500),

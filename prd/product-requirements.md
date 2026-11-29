@@ -41,7 +41,7 @@ This is the slice that runs.
 - Postgres stores cases, evidence, and investigation runs, including who opened the case and who requested the run.
 - The worker searches the connectors selected by `APP_ENV` and `CONNECTORS`. It stores each matching line itself. The model does not call tools.
 - `APP_ENV=local` searches `LOG_DIR/<service>`. In Docker the checkout sample is `examples/logs/checkout-api`.
-- `APP_ENV=prod` searches CloudWatch, Datadog, Loki, and GitHub. `CONNECTORS` can name a shorter list. `mcp` is included only when that list names it.
+- `APP_ENV=prod` searches CloudWatch, Datadog, Loki, and GitHub. `CONNECTORS` can name a shorter list. `mcp` and `http` are included only when that list names them. `CONNECTOR_MODULE` adds one read-only connector from the company image. Connecting a system, and the security limits, are in [connecting](connecting.md).
 - Model plug with two options: Ollama (local compose) and Amazon Bedrock (when `MODEL_PROVIDER=bedrock` and AWS credentials exist).
 - CLI that investigates a prompt and writes `.case/case.json`, separate from the console database.
 
@@ -112,6 +112,8 @@ Intake plugins, later: a person can open a case by hand today. Slack and PagerDu
 | Datadog | Search logs, and one metric for the case service | Built. `APP_ENV=prod` |
 | Grafana or Loki | Search logs for the service label | Built. `APP_ENV=prod` |
 | GitHub | List commits for the service in the lookback window | Built. `APP_ENV=prod` |
+| HTTP search | POST each query to an https endpoint the company already runs | Built. Off until `CONNECTORS` includes `http` |
+| Company module | One read-only `Connector` in the image, named by `CONNECTOR_MODULE` | Built. Off until `CONNECTORS` names it |
 | Slack | Post nothing in v1. Later, open a case from a channel | Planned |
 | PagerDuty | Open a case from an incident | Planned |
 

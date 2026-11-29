@@ -143,7 +143,7 @@ def test_a_connector_call_on_its_own_thread_keeps_the_same_run(monkeypatch):
         return "No lines matched."
 
     monkeypatch.setattr(
-        "incident_investigation_agent.services.gather.local_logs.search_local_logs",
+        "incident_investigation_agent.infrastructure.connectors.local_logs.search_local_logs",
         search,
     )
     settings = Settings(

@@ -113,11 +113,9 @@ The worker loop sleeps one second when the queue is empty. That is cheap. The ex
 
 ## Plugging into systems the company already runs
 
-The idea of an MCP connector, or any existing tool server, is the right direction. It is the wrong first change.
+Gather reads one catalog. `CONNECTORS` turns names on. A company does not edit `gather` to add a system. `http` posts each query to an https endpoint the company already runs. `CONNECTOR_MODULE` adds one `Connector` from code in that company's image. The steps and the security limits are in `prd/connecting.md`.
 
-MCP is a way to call tools that already exist: GitHub, Datadog, AWS, an internal runbook. Case file already has that idea, in a private form. `infrastructure/connectors/registry.py` maps a name to `tools_for`. `CONNECTORS` turns names on. A company adds a system by writing a Python function and a line in that map, then a second line in `gather._jobs`, because the worker does not call the Strands tools.
-
-An MCP server attached only to the note model would not run during a search. Gather calls Python functions. An MCP connector has to be one of those functions.
+An MCP server attached only to the note model would not run during a search. Gather calls the catalog. The MCP connector is one of those calls.
 
 `mcp` is that connector. It stays off until `CONNECTORS` includes it. Gather calls `search_mcp`, which talks to `MCP_URL` and keeps the text. The limits are:
 

@@ -173,7 +173,7 @@ def test_gather_passes_the_case_start_through(monkeypatch):
         return "No CloudWatch events matched 'timeout' in group during the last 60 minutes."
 
     monkeypatch.setattr(
-        "incident_investigation_agent.services.gather.cloudwatch.search_cloudwatch_logs",
+        "incident_investigation_agent.infrastructure.connectors.cloudwatch.search_cloudwatch_logs",
         fake,
     )
     settings = _settings(app_env="local", connectors=("cloudwatch",))

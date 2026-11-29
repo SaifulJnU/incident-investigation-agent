@@ -116,24 +116,22 @@ src/incident_investigation_agent/
   infrastructure/llm.py          chooses ollama or bedrock
   infrastructure/logs.py         local log search
   infrastructure/connectors/
+    catalog.py                   the list gather reads
     local_logs.py                APP_ENV=local
     cloudwatch.py                APP_ENV=prod
     datadog.py                   APP_ENV=prod
     loki.py                      APP_ENV=prod
     github.py                    APP_ENV=prod
     mcp.py                       optional, CONNECTORS includes mcp
-    registry.py                  reads APP_ENV and CONNECTORS
+    http_api.py                  optional, CONNECTORS includes http
+    registry.py                  the same list, as Strands tools
 ```
 
-A connector module exposes the search function `gather` calls. The same module can also expose:
+A connector is a name plus one or more read-only searches. Built-ins are in the catalog. `http` and `mcp` stay off until `CONNECTORS` names them. `CONNECTOR_MODULE` adds one `Connector` at startup. Gather does not keep a second map. How a company connects a system, and what the worker will not do, is in [connecting](connecting.md).
 
-```text
-tools_for(settings, service) -> list of Strands tools
-```
+The same module can also expose `tools_for`. Investigate does not call it. The search function is the path that runs.
 
-Investigate does not call `tools_for`. The search function is the path that runs.
-
-`APP_ENV=local` enables `local_logs`. `APP_ENV=prod` enables `cloudwatch`, `datadog`, `loki`, and `github`. `CONNECTORS=cloudwatch,github` replaces that default. `mcp` is off until that list includes it. An unknown name fails at startup with the list of known names. A connector whose setting is missing returns that missing name from the tool, and the case stays usable.
+`APP_ENV=local` enables `local_logs`. `APP_ENV=prod` enables `cloudwatch`, `datadog`, `loki`, and `github`. `CONNECTORS=cloudwatch,github` replaces that default. An unknown name fails at startup with the list of known names. A connector whose setting is missing returns that missing name from the tool, and the case stays usable.
 
 A call that is still running after `CONNECTOR_TIMEOUT_SECONDS` (15 by default) is recorded as unchecked for that source. CloudWatch, Datadog, Loki, and GitHub use the same limit on the socket. The other sources are kept, and the worker moves on to the note. The run does not stay in progress until `RUN_TIMEOUT_MINUTES`.
 
