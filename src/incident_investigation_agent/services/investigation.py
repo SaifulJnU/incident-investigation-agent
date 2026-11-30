@@ -130,16 +130,50 @@ def claim_next(session: Session) -> InvestigationRun | None:
 
 
 def claim_batch(session: Session, limit: int) -> list[InvestigationRun]:
-    """Claim several queued runs. Each run stays tied to its own case."""
-    runs = list(
+    """Claim several queued runs, one service before a second from the same service.
+
+    The oldest checkout runs must not fill the batch while payments is waiting.
+    A service with no neighbour still fills the spare slots. Each run stays tied
+    to its own case.
+    """
+    if limit < 1:
+        return []
+    ranked = (
+        select(
+            InvestigationRun.id.label("id"),
+            InvestigationRun.created_at.label("created_at"),
+            func.row_number()
+            .over(
+                partition_by=Incident.service,
+                order_by=(InvestigationRun.created_at, InvestigationRun.id),
+            )
+            .label("place"),
+        )
+        .join(Incident, Incident.id == InvestigationRun.incident_id)
+        .where(InvestigationRun.status == "queued")
+        .subquery()
+    )
+    ids = list(
         session.scalars(
-            select(InvestigationRun)
-            .where(InvestigationRun.status == "queued")
-            .order_by(InvestigationRun.created_at)
+            select(ranked.c.id)
+            .order_by(ranked.c.place, ranked.c.created_at, ranked.c.id)
             .limit(limit)
-            .with_for_update(skip_locked=True)
         ).all()
     )
+    if not ids:
+        return []
+    locked = {
+        run.id: run
+        for run in session.scalars(
+            select(InvestigationRun)
+            .where(
+                InvestigationRun.id.in_(ids),
+                InvestigationRun.status == "queued",
+            )
+            .with_for_update(skip_locked=True)
+        ).all()
+    }
+    runs = [locked[run_id] for run_id in ids if run_id in locked]
     now = utcnow()
     for run in runs:
         run.status = "running"

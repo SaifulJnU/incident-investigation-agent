@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import create_engine, select
@@ -18,6 +18,7 @@ from incident_investigation_agent.repositories.cases import open_incident, queue
 from incident_investigation_agent.services.investigation import (
     TIMEOUT_ERROR,
     WORKER_STOPPED_ERROR,
+    claim_batch,
     execute,
     release_held_runs,
     release_stale_runs,
@@ -313,6 +314,79 @@ def test_stopping_during_the_note_does_not_put_the_run_back():
     assert finished.report is None
     assert finished.error == WORKER_STOPPED_ERROR
     assert incident.status == "open"
+
+
+def test_a_claim_gives_each_waiting_service_a_slot():
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    base = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+    with factory() as session:
+        for index in range(4):
+            incident = open_incident(
+                session,
+                title=f"Checkout {index}",
+                summary="500s after the deploy.",
+                service="checkout-api",
+                severity="sev1",
+                started_at=base,
+            )
+            run = queue_run(session, incident, provider="ollama", model_name="llama3.1")
+            run.created_at = base + timedelta(seconds=index)
+        payments = open_incident(
+            session,
+            title="Payments timeout",
+            summary="The vault timed out.",
+            service="payments-api",
+            severity="sev2",
+            started_at=base,
+        )
+        waiting = queue_run(session, payments, provider="ollama", model_name="llama3.1")
+        waiting.created_at = base + timedelta(seconds=30)
+        session.commit()
+        claimed = claim_batch(session, 4)
+        services = [
+            session.get(Incident, run.incident_id).service for run in claimed
+        ]
+        session.commit()
+    assert services == [
+        "checkout-api",
+        "payments-api",
+        "checkout-api",
+        "checkout-api",
+    ]
+
+
+def test_a_claim_fills_spare_slots_from_one_service():
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    base = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+    with factory() as session:
+        for index in range(3):
+            incident = open_incident(
+                session,
+                title=f"Checkout {index}",
+                summary="500s after the deploy.",
+                service="checkout-api",
+                severity="sev1",
+                started_at=base,
+            )
+            run = queue_run(session, incident, provider="ollama", model_name="llama3.1")
+            run.created_at = base + timedelta(seconds=index)
+        session.commit()
+        claimed = claim_batch(session, 4)
+        session.commit()
+    assert len(claimed) == 3
+    assert all(run.status == "running" for run in claimed)
 
 
 def _settings() -> Settings:

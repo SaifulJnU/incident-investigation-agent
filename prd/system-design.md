@@ -67,7 +67,7 @@ sequenceDiagram
   loop every 2 seconds while queued or running
     Console->>API: GET /api/incidents/{id}
   end
-  Worker->>DB: claim oldest queued run
+  Worker->>DB: claim queued runs, one service first
   Worker->>Logs: timeout, timed out, 500, and a few words from the brief
   Logs-->>Worker: matching lines
   Worker->>Logs: one word or code from the log message or the commit subject

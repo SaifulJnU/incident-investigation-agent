@@ -125,7 +125,7 @@ def main() -> None:
 
 
 def _run_available(factory, settings: Settings) -> bool:
-    """Claim up to BATCH queued cases. Each case keeps its own note."""
+    """Claim up to BATCH queued cases. Each waiting service gets a slot first."""
     with factory() as session:
         release_stale_runs(session, older_than_minutes=settings.run_timeout_minutes)
         runs = claim_batch(session, BATCH)

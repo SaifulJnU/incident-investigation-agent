@@ -166,6 +166,8 @@ FOR UPDATE SKIP LOCKED;
 
 `SKIP LOCKED` lets a second worker take the next queued row instead of waiting on the row the first worker holds. Each process writes its own heartbeat row, so a second worker is safe to run. The claim query was already safe for more than one.
 
+The worker claims up to four rows, not one. It ranks queued runs by service, oldest first inside that service, then takes rank 1 of every waiting service before rank 2 of a service already chosen. Those rows are locked with `FOR UPDATE SKIP LOCKED`. Four older checkout runs do not fill the batch while payments is waiting. A service with nothing else queued still fills the spare slots.
+
 ### 2.4 `worker_beats`
 
 One row per worker process. It is not part of a case. Each process updates its own `beat_at` every few seconds. `GET /api/health` treats the worker as up when any row is inside the last 20 seconds, and as down when every row is missing or stale. The same response includes how many rows are still inside that window. `/metrics` repeats that number and does not include the host name. A stale row does not add to the count. That check is not liveness. `GET /api/live` does not read this table. `GET /api/ready` reads `incidents` and does not read this table. When the database cannot be read, health omits the count instead of reporting zero.

@@ -78,7 +78,7 @@ Intake plugins, later: a person can open a case by hand today. Slack and PagerDu
 - The case list returns at most 50 cases, newest start time first. When more exist, the response names the start time and id of the last case. The next request passes those as `before` and `before_id`. Counts on the filters still cover every case in the grant.
 - Only a person moves a case to mitigated or resolved.
 - Investigate is refused when a run is already queued or running, and when the case is resolved.
-- Investigate is refused with 429 when that service already has `MAX_QUEUED_RUNS` queued runs (32 unless the environment says otherwise). Another service can still queue. A running or finished run does not count.
+- Investigate is refused with 429 when that service already has `MAX_QUEUED_RUNS` queued runs (32 unless the environment says otherwise). Another service can still queue. A running or finished run does not count. The worker claims up to four waiting runs. Each waiting service gets a slot in that batch before a second run from a service already claimed.
 
 ### 6.2 Investigation
 
