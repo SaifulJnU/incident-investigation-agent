@@ -93,7 +93,7 @@ Intake plugins, later: a person can open a case by hand today. Slack and PagerDu
 - A log search that returns a line stores one timeline line naming how many lines came back. It reads "CloudWatch returned 1 line for timeout and 500, then 20 lines for 503, which is the most this search keeps." Queries with the same count that sit together share a clause. A query that returned no lines, or that timed out or failed, is left off. Twenty is the most one search is asked to return. GitHub and the Datadog metric do not get this line. The note is told the same sentence and is told to quote that count for that query. The follow-up search does not read it.
 - The worker stores each matching line as evidence, at most 2000 characters. The model does not choose the searches and does not call tools.
 - `DATADOG_METRIC` is one Datadog query. `SERVICE` in it is the case service. The query has to name that service, so a checkout case cannot read a payments metric. The call uses the same span as the Datadog logs. The case stores last and peak. When the setting is empty, the run says the metric was not queried.
-- The worker stores the model's final text as the incident note.
+- The worker stores the model's final text as the incident note. Tokens and configured secrets are replaced first. A line that is a tool call is dropped. A note that says this run restarted, rolled back, deployed, committed, or pushed keeps the other lines and records that the run did not change the service.
 - The console shows the latest run: provider, model name, status, note, and error if the run failed.
 
 ### 6.3 Evidence

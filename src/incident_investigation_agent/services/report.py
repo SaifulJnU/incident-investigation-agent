@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+
+from incident_investigation_agent.infrastructure.redact import redact
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,39 @@ def case_started_at(prompt: str) -> datetime | None:
             return parsed.replace(tzinfo=timezone.utc)
         return parsed
     return None
+
+
+_NOTE_LIMIT = "This run did not change the service. It only stored this note."
+_ACTED = re.compile(
+    r"(?i)\b(?:I|we|this run|the worker)\s+(?:have\s+|has\s+)?"
+    r"(?:restarted|rolled back|deployed|committed|pushed)\b"
+)
+_TOOL_LINE = re.compile(r"(?i)(<\s*/?\s*tool|\btool_call\b|\bfunction_call\b)")
+
+
+def keep_note(text: str, secrets: Iterable[str] = ()) -> str:
+    """Store the note, with secrets removed and without a claim that this run acted.
+
+    A line that is a tool call is dropped. A note that says this run restarted,
+    rolled back, deployed, committed, or pushed keeps the other lines and records
+    that the run did not change the service. Advice to roll back stays as written.
+    """
+    lines = []
+    dropped_tool = False
+    for line in redact(text, secrets).splitlines():
+        if _TOOL_LINE.search(line):
+            dropped_tool = True
+            continue
+        lines.append(line)
+    body = "\n".join(lines).strip()
+    claimed = _ACTED.search(body) is not None
+    if not body:
+        if dropped_tool:
+            return _NOTE_LIMIT
+        raise RuntimeError("The model returned an empty note.")
+    if (dropped_tool or claimed) and _NOTE_LIMIT not in body:
+        return f"{body}\n{_NOTE_LIMIT}"
+    return body
 
 
 def message_text(result: object) -> str:

@@ -24,6 +24,7 @@ from incident_investigation_agent.services.report import (
     IncidentBrief,
     case_started_at,
     investigation_prompt,
+    keep_note,
     message_text,
 )
 
@@ -287,7 +288,7 @@ def investigate_text(
     _record_findings(store, batch.spans)
     _record_findings(store, batch.findings)
     note = _note_prompt(prompt, batch)
-    return message_text(build_note_agent(settings)(note))
+    return keep_note(message_text(build_note_agent(settings)(note)), configured_secrets(settings))
 
 
 def _record_findings(store, findings) -> None:

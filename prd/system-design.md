@@ -45,7 +45,7 @@ flowchart TB
 | API | Checks the token and the service grant, then cases, notes, status, and queues an investigation. Does not call the model |
 | Worker | Claims a queued run, calls the agent, stores the note |
 | Postgres | Cases, evidence, runs, and each status change. Also the job queue, using a row status and `FOR UPDATE SKIP LOCKED` |
-| Strands agent | One model call after the searches finish. That call has no tools |
+| Strands agent | One model call after the searches finish. That call has no tools. The stored note has tokens replaced, drops a tool-call line, and records that the run did not change the service when the note says it did |
 | Model plugin | Ollama or Bedrock |
 | Tool plugins | Case file, plus `APP_ENV=local` log folder or `APP_ENV=prod` CloudWatch, Datadog, Loki, and GitHub |
 
