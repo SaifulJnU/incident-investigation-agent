@@ -15,7 +15,7 @@ It is not yet a service a company should page on. The record, the queue, and the
 | --- | --- | --- |
 | Case record | Strong | Status history, actors, evidence kept apart from the note, one active run per case |
 | Access | Strong for one company | 401 without a token, 403 for a service outside the grant, 404 for another service's case, dev login refused when `APP_ENV=prod` |
-| Queue | Right shape, small ceiling | `FOR UPDATE SKIP LOCKED`, a cap of 32 waiting runs per service, a 15-second connector timeout, a 20-minute run timeout |
+| Queue | The run table, with a wake-up | `FOR UPDATE SKIP LOCKED`, 128 waiting runs per service, 1000 waiting for the company, 16 in flight, `NOTIFY investigation_queued`, a 15-second connector timeout, a 20-minute run timeout for a live worker |
 | Investigation | The weak part | The console does not let the model search. A word list does. A case older than the lookback is searched from its start, for that same length. When Datadog is given one metric, that query uses the same span and the note can quote last and peak. A finished log search names the words it queried, names how many lines came back, names a query that returned no lines, and names a query that did not finish |
 | Operate it | Thin, with a queue snapshot | Live, ready, and a worker heartbeat exist. `/api/health` says how many heartbeats are fresh. `/api/metrics` counts queued, running, and recently finished runs, and it includes no case text. `/metrics` repeats those counts, including the worker count, as Prometheus text for a scraper the company already runs. The API does not push them. A push runs pytest |
 | Scale | One company, a quiet hour | A second worker can run. A busy hour of investigations will queue, then return 429 |
@@ -54,7 +54,7 @@ The first search is still that fixed list. The run then searches once more, usin
 
 ### The queue cap is per service
 
-`MAX_QUEUED_RUNS` counts waiting runs for the case's service. Checkout can fill its own 32. Payments can still queue. A running or finished run does not count. A script clicking Investigate on one service cannot block the rest of the company.
+`MAX_QUEUED_RUNS` counts waiting runs for the case's owning service. Checkout can fill its own 128. Payments can still queue until `MAX_QUEUED_COMPANY` (1000). A running or finished run does not count. A script clicking Investigate on one service cannot fill the company queue by itself. `MAX_RUNNING_RUNS` (16) is how many runs may execute at once, across workers.
 
 ### The compose file stays on the laptop
 
@@ -103,8 +103,8 @@ Scale here means more incidents for one company, in that company's own Postgres.
 | Load | What happens |
 | --- | --- |
 | A few investigations an hour | Fine. The queue, the skip lock, and one worker are enough |
-| Several at once | One worker claims four runs. Each waiting service gets a slot in that batch before a second run from a service already claimed. Each run fans out searches on up to eight threads. The model call is the slow part |
-| A bad hour | Each service's waiting list holds 32 runs, then Investigate returns 429 for that service. Another service can still queue. Running runs do not count |
+| Several at once | One worker claims `WORKER_BATCH` runs (4) while the in-flight count is under `MAX_RUNNING_RUNS` (16). Each waiting service gets a slot in that batch before a second run from a service already claimed. Each run fans out searches on up to eight threads, and stops at `MAX_CONNECTOR_CALLS` (48). The model call is the slow part |
+| A bad hour | Each service's waiting list holds 128 runs, and the company holds 1000, then Investigate returns 429. Running runs do not count. A dead worker's runs free their slots when its heartbeat is gone |
 | A second worker process | Safe. Each process has its own heartbeat row and deletes only that row on stop. Health stays up while either row is fresh, and the count shows when one of them is gone. The claim lock was already safe |
 | Large log volume | Postgres will not be the first limit. CloudWatch, Datadog, Loki, and GitHub will, because one case fires a handful of queries at each of them |
 | Many companies | A separate deployment each. Do not add a tenant column to this schema |
@@ -153,5 +153,6 @@ Each one is small enough to review, and each one is visible to a person using th
 22. Done. A log search that returns a line stores one timeline line naming how many lines came back. It reads "CloudWatch returned 1 line for timeout and 500, then 20 lines for 503, which is the most this search keeps." Queries with the same count that sit together share a clause. A query that returned no lines, or that timed out or failed, is left off. Twenty is the most one search is asked to return. GitHub and the Datadog metric do not get this line. A source that was not checked does not. Local logs and MCP do. The note is told that sentence and is told to quote the count for that query. The follow-up search does not read it.
 23. Done. A claim of several runs takes the oldest waiting run of each service before a second run from a service already in that batch. Four older checkout runs no longer fill the batch while payments is waiting. A service alone still fills the spare slots. The rows are still locked with `FOR UPDATE SKIP LOCKED`.
 24. Done. The stored note has tokens and configured secrets replaced. A line that is a tool call is dropped. A note that says this run restarted, rolled back, deployed, committed, or pushed keeps the other lines and adds "This run did not change the service. It only stored this note." Advice to roll back stays as written. The model still has no tools, and there is no second model grading the note.
+25. Done. The waiting list is 128 runs per owning service and 1000 for the company. Workers stay at `WORKER_BATCH` claims and stop at `MAX_RUNNING_RUNS`. A committed insert notifies `investigation_queued`. A claimed row stores `worker_name`, and a dead worker's runs are failed when that heartbeat is gone. A case may name up to four granted related services. Those get the symptom queries only, and a run stops at `MAX_CONNECTOR_CALLS`.
 
 Leave Slack and PagerDuty intake until a case opened by hand is something an on-call engineer trusts. Intake onto a weak search just creates more cases.

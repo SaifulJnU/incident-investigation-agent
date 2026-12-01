@@ -21,6 +21,7 @@ export interface Incident {
   resolved_by: string;
   resolved_by_name: string;
   resolved_at: string | null;
+  related_services: string[];
 }
 
 export interface Evidence {
@@ -66,6 +67,7 @@ export interface NewCase {
   summary: string;
   severity: Severity;
   started_at?: string;
+  related_services?: string[];
 }
 
 const TOKEN_KEY = "case-file.token";

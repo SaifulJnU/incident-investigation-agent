@@ -82,6 +82,23 @@ def test_ollama_provider_and_model_override(monkeypatch):
     assert settings.ollama_host == "http://127.0.0.1:11434"
 
 
+def test_openrouter_reads_the_key_and_free_model(monkeypatch):
+    monkeypatch.setenv("MODEL_PROVIDER", "openrouter")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-local-test-key-value")
+    monkeypatch.setenv("OPENROUTER_MODEL", "openrouter/free")
+    settings = Settings.from_env()
+    assert settings.model_provider == "openrouter"
+    assert settings.openrouter_api_key == "sk-or-v1-local-test-key-value"
+    assert settings.active_model() == "openrouter/free"
+
+
+def test_openrouter_requires_a_key(monkeypatch):
+    monkeypatch.setenv("MODEL_PROVIDER", "openrouter")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
+        Settings.from_env()
+
+
 def test_rejects_unknown_provider(monkeypatch):
     monkeypatch.setenv("MODEL_PROVIDER", "openai")
     with pytest.raises(ValueError, match="MODEL_PROVIDER"):
@@ -102,9 +119,24 @@ def test_queue_bound_defaults_and_rejects_an_unbounded_value(monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "oidc")
     monkeypatch.setenv("OIDC_ISSUER", "https://login.example.com")
     monkeypatch.delenv("MAX_QUEUED_RUNS", raising=False)
-    assert Settings.from_env().max_queued_runs == 32
+    monkeypatch.delenv("MAX_QUEUED_COMPANY", raising=False)
+    monkeypatch.delenv("MAX_RUNNING_RUNS", raising=False)
+    monkeypatch.delenv("WORKER_BATCH", raising=False)
+    monkeypatch.delenv("MAX_RELATED_SERVICES", raising=False)
+    monkeypatch.delenv("MAX_CONNECTOR_CALLS", raising=False)
+    settings = Settings.from_env()
+    assert settings.max_queued_runs == 128
+    assert settings.max_queued_company == 1000
+    assert settings.max_running_runs == 16
+    assert settings.worker_batch == 4
+    assert settings.max_related_services == 4
+    assert settings.max_connector_calls == 48
     monkeypatch.setenv("MAX_QUEUED_RUNS", "0")
     with pytest.raises(ValueError, match="MAX_QUEUED_RUNS"):
+        Settings.from_env()
+    monkeypatch.setenv("MAX_QUEUED_RUNS", "128")
+    monkeypatch.setenv("WORKER_BATCH", "17")
+    with pytest.raises(ValueError, match="WORKER_BATCH"):
         Settings.from_env()
 
 

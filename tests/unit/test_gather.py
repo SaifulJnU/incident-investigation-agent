@@ -708,7 +708,7 @@ def test_investigate_text_stores_the_span_before_the_note(monkeypatch, tmp_path)
     from incident_investigation_agent.infrastructure.file_case import CaseStore
     from incident_investigation_agent.services.investigation import investigate_text
 
-    def fake_gather(_settings, _service, _hint, _started):
+    def fake_gather(_settings, _service, _hint, _started, related=()):
         return SearchBatch(
             "",
             (Finding("log", "api.log:1: ERROR vault timeout", "api.log"),),
@@ -753,6 +753,41 @@ def test_investigate_text_stores_the_span_before_the_note(monkeypatch, tmp_path)
         "CloudWatch searched timeout, timed out, and 500, then 503.",
         "api.log:1: ERROR vault timeout",
     ]
+
+
+def test_a_related_service_is_searched_with_the_symptom_queries(tmp_path):
+    checkout = tmp_path / "checkout-api"
+    checkout.mkdir()
+    (checkout / "api.log").write_text("ERROR timeout vault\n", encoding="utf-8")
+    payments = tmp_path / "payments-api"
+    payments.mkdir()
+    (payments / "api.log").write_text("ERROR 500 from the vault\n", encoding="utf-8")
+    settings = _settings(tmp_path, ("local_logs",))
+    batch = gather(
+        settings,
+        "checkout-api",
+        "vault deployed 1.42.0 status 503",
+        related=("payments-api",),
+    )
+    assert batch.text.count("search_logs vault:") == 1
+    assert any(item.service == "checkout-api" and item.summary.startswith("checkout-api:") for item in batch.findings)
+    assert any(item.service == "payments-api" and "500" in item.summary for item in batch.findings)
+    prompt = _note_prompt("Checkout is failing.", batch)
+    assert "checkout-api\n" in prompt
+    assert "payments-api\n" in prompt
+
+
+def test_a_related_service_past_the_call_cap_is_left_unchecked(tmp_path):
+    checkout = tmp_path / "checkout-api"
+    checkout.mkdir()
+    (checkout / "api.log").write_text("ERROR timeout\n", encoding="utf-8")
+    payments = tmp_path / "payments-api"
+    payments.mkdir()
+    (payments / "api.log").write_text("ERROR 500\n", encoding="utf-8")
+    settings = _settings(tmp_path, ("local_logs",), max_connector_calls=1)
+    batch = gather(settings, "checkout-api", related=("payments-api",))
+    assert any(line == "payments-api was not searched. This run reached its search limit." for line in batch.unchecked)
+    assert all(item.service != "payments-api" for item in batch.findings)
 
 
 def _settings(log_dir: Path, connectors: tuple[str, ...], connector_timeout_seconds: int = 15, **overrides) -> Settings:

@@ -1,4 +1,4 @@
-"""Select Amazon Bedrock or a local Ollama model. The agent code stays the same."""
+"""Select Amazon Bedrock, Ollama, or OpenRouter. The agent code stays the same."""
 
 from __future__ import annotations
 
@@ -17,6 +17,26 @@ def build_model(settings: Settings, max_tokens: int | None = None):
         if max_tokens is not None:
             config["max_tokens"] = max_tokens
         return OllamaModel(**config)
+
+    if settings.model_provider == "openrouter":
+        from strands.models.openai import OpenAIModel
+
+        params: dict = {
+            "temperature": 0,
+            # Free models spend the token budget on hidden reasoning and then stop
+            # before the note. Ask OpenRouter for the answer only.
+            "extra_body": {"reasoning": {"enabled": False}},
+        }
+        if max_tokens is not None:
+            params["max_tokens"] = max_tokens
+        return OpenAIModel(
+            client_args={
+                "api_key": settings.openrouter_api_key,
+                "base_url": settings.openrouter_base_url,
+            },
+            model_id=settings.openrouter_model,
+            params=params,
+        )
 
     from strands.models.bedrock import BedrockModel
 

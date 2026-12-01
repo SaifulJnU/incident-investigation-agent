@@ -27,17 +27,24 @@ class IncidentCreate(BaseModel):
     summary: str = Field(min_length=1)
     severity: Severity
     started_at: datetime | None = None
+    related_services: list[str] = Field(default_factory=list)
 
     @field_validator("title", "service", "summary")
     @classmethod
     def strip_text(cls, value: str) -> str:
         return _blank(value)
 
+    @field_validator("related_services")
+    @classmethod
+    def strip_related(cls, value: list[str]) -> list[str]:
+        return [item.strip() for item in value if item.strip()]
+
 
 class IncidentPatch(BaseModel):
     status: Status | None = None
     severity: Severity | None = None
     summary: str | None = None
+    related_services: list[str] | None = None
 
     @field_validator("summary")
     @classmethod
@@ -103,6 +110,7 @@ class IncidentOut(BaseModel):
     resolved_by: str
     resolved_by_name: str
     resolved_at: datetime | None
+    related_services: list[str] = Field(default_factory=list)
 
 
 class StatusChangeOut(BaseModel):

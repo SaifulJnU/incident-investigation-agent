@@ -51,12 +51,7 @@ def main(argv: list[str] | None = None) -> None:
 
     settings = Settings.from_env()
     print(
-        f"Provider: {settings.model_provider}"
-        + (
-            f" ({settings.ollama_model})"
-            if settings.model_provider == "ollama"
-            else f" ({settings.bedrock_model_id})"
-        ),
+        f"Provider: {settings.model_provider} ({settings.active_model()})",
         file=sys.stderr,
     )
     note = investigate_text(settings, CaseStore(settings.case_dir), prompt, None)

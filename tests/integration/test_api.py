@@ -508,6 +508,86 @@ def test_the_case_list_returns_one_page_then_the_next(client, monkeypatch):
     assert {item["id"] for item in page["cases"]}.isdisjoint(item["id"] for item in follow["cases"])
 
 
+def test_the_company_queue_stops_another_service():
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    app = create_app(
+        factory,
+        settings=replace(_settings(), max_queued_runs=10, max_queued_company=1),
+    )
+    with TestClient(app) as client:
+        headers = _auth(client, "oncall", "oncall-password")
+        checkout = _open_case(client, headers, "Checkout errors")
+        queued = client.post(f"/api/incidents/{checkout}/investigate", headers=headers)
+        assert queued.status_code == 202
+        payments = client.post(
+            "/api/incidents",
+            headers=headers,
+            json={
+                "title": "Payments timeout",
+                "service": "payments-api",
+                "severity": "sev2",
+                "summary": "The vault timed out.",
+            },
+        )
+        assert payments.status_code == 201
+        refused = client.post(
+            f"/api/incidents/{payments.json()['id']}/investigate",
+            headers=headers,
+        )
+        assert refused.status_code == 429
+        assert refused.json()["detail"] == (
+            "The investigation queue is full. Wait for a run to start, then try again."
+        )
+
+
+def test_a_case_keeps_related_services_inside_the_grant(client):
+    headers = _auth(client, "oncall", "oncall-password")
+    created = client.post(
+        "/api/incidents",
+        headers=headers,
+        json={
+            "title": "Checkout errors",
+            "service": "checkout-api",
+            "severity": "sev2",
+            "summary": "POST /checkout returns 500.",
+            "related_services": ["payments-api", "checkout-api", "payments-api"],
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["related_services"] == ["payments-api"]
+    denied = client.post(
+        "/api/incidents",
+        headers=headers,
+        json={
+            "title": "Checkout and catalog",
+            "service": "checkout-api",
+            "severity": "sev2",
+            "summary": "Catalog is slow too.",
+            "related_services": ["catalog-api"],
+        },
+    )
+    assert denied.status_code == 403
+    platform = _auth(client, "platform", "platform-password")
+    too_many = client.post(
+        "/api/incidents",
+        headers=platform,
+        json={
+            "title": "Wide outage",
+            "service": "checkout-api",
+            "severity": "sev1",
+            "summary": "Several services are failing.",
+            "related_services": ["a", "b", "c", "d", "e"],
+        },
+    )
+    assert too_many.status_code == 422
+
+
 def test_a_page_cursor_needs_both_fields(client):
     headers = _auth(client, "oncall", "oncall-password")
     missing_id = client.get(

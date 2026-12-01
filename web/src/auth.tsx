@@ -98,7 +98,7 @@ export function SignIn() {
         <h1>The investigation, written down.</h1>
         <p className="gate-lead">Search the systems this company turned on, then leave a note a person can check.</p>
         <ul className="gate-points">
-          <li>One service per case</li>
+          <li>An owner service, plus related services you can open</li>
           <li>Read-only search</li>
           <li>A name on mitigate and resolve</li>
         </ul>

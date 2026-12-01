@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
 from sqlalchemy import and_, func, or_, select, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
-from incident_investigation_agent.db.models import EvidenceItem, Incident, InvestigationRun, StatusChange, utcnow
+from incident_investigation_agent.db.models import (
+    EvidenceItem,
+    Incident,
+    IncidentService,
+    InvestigationRun,
+    StatusChange,
+    utcnow,
+)
 from incident_investigation_agent.domain.evidence import Evidence
 
 
@@ -16,6 +24,42 @@ ACTIVE_RUN = ("queued", "running")
 # One transaction lock for every Investigate that might insert a queued row.
 # Held until that request commits, so two callers cannot both pass the cap.
 QUEUE_LOCK_KEY = 48291001
+_SERVICE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,118}$")
+
+
+def lock_queue(session: Session) -> None:
+    """Hold the queue lock until this transaction ends.
+
+    Investigate counts waiting runs and then inserts. A worker counts running
+    runs and then claims. The same lock keeps those two decisions from both
+    passing.
+    """
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": QUEUE_LOCK_KEY},
+        )
+
+
+def clean_related(owner: str, names: list[str], *, limit: int) -> list[str]:
+    """Keep each related service once, drop the owner, and stop past the cap."""
+    cleaned: list[str] = []
+    for raw in names:
+        name = raw.strip()
+        if not name or name == owner:
+            continue
+        if not _SERVICE_NAME.fullmatch(name):
+            raise ValueError(
+                "A service name must start with a letter or digit and use only "
+                "letters, digits, dots, underscores, or hyphens."
+            )
+        if name in cleaned:
+            continue
+        cleaned.append(name)
+    if len(cleaned) > limit:
+        raise ValueError(f"A case can name at most {limit} related services.")
+    return cleaned
 
 
 class DbCaseStore:
@@ -67,7 +111,11 @@ def list_incidents(
     `before` and `before_id` together are the last case already shown. The extra
     row is not returned; it only says whether another page exists.
     """
-    statement = select(Incident).order_by(Incident.started_at.desc(), Incident.id.desc())
+    statement = (
+        select(Incident)
+        .options(selectinload(Incident.service_links))
+        .order_by(Incident.started_at.desc(), Incident.id.desc())
+    )
     if services is not None:
         if not services:
             return [], False
@@ -126,12 +174,7 @@ def runs_for(session: Session, incident_id: uuid.UUID) -> list[InvestigationRun]
 
 def queued_run_count(session: Session, service: str) -> int:
     """How many runs are waiting for this service. On Postgres, the count waits out any insert still in flight."""
-    bind = session.get_bind()
-    if bind.dialect.name == "postgresql":
-        session.execute(
-            text("SELECT pg_advisory_xact_lock(:key)"),
-            {"key": QUEUE_LOCK_KEY},
-        )
+    lock_queue(session)
     value = session.scalar(
         select(func.count())
         .select_from(InvestigationRun)
@@ -140,6 +183,26 @@ def queued_run_count(session: Session, service: str) -> int:
             InvestigationRun.status == "queued",
             Incident.service == service,
         )
+    )
+    return int(value or 0)
+
+
+def queued_company_count(session: Session) -> int:
+    """How many runs are waiting for the whole company."""
+    value = session.scalar(
+        select(func.count())
+        .select_from(InvestigationRun)
+        .where(InvestigationRun.status == "queued")
+    )
+    return int(value or 0)
+
+
+def running_run_count(session: Session) -> int:
+    """How many runs are in flight. A queued run does not count."""
+    value = session.scalar(
+        select(func.count())
+        .select_from(InvestigationRun)
+        .where(InvestigationRun.status == "running")
     )
     return int(value or 0)
 
@@ -165,6 +228,7 @@ def open_incident(
     started_at: datetime,
     opened_by: str = "",
     opened_by_name: str = "",
+    related: list[str] | None = None,
 ) -> Incident:
     incident = Incident(
         title=title,
@@ -180,6 +244,21 @@ def open_incident(
     )
     session.add(incident)
     session.flush()
+    incident.service_links.append(
+        IncidentService(
+            incident_id=incident.id,
+            service=service,
+            role="owner",
+        )
+    )
+    for name in related or []:
+        incident.service_links.append(
+            IncidentService(
+                incident_id=incident.id,
+                service=name,
+                role="related",
+            )
+        )
     session.add(
         StatusChange(
             incident_id=incident.id,
@@ -192,6 +271,25 @@ def open_incident(
     )
     session.flush()
     return incident
+
+
+def replace_related(session: Session, incident: Incident, names: list[str]) -> None:
+    """Replace the related services. The owner row stays."""
+    owner = [row for row in list(incident.service_links) if row.role == "owner"]
+    if not owner:
+        owner = [
+            IncidentService(
+                incident_id=incident.id,
+                service=incident.service,
+                role="owner",
+            )
+        ]
+        session.add(owner[0])
+    incident.service_links = owner + [
+        IncidentService(incident_id=incident.id, service=name, role="related")
+        for name in names
+    ]
+    session.flush()
 
 
 def move_status(

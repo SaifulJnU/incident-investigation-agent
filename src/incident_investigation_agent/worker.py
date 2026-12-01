@@ -18,14 +18,14 @@ from incident_investigation_agent.services.heartbeat import (
     record_beat,
 )
 from incident_investigation_agent.services.investigation import (
-    claim_batch,
+    claim_available,
     execute,
     release_held_runs,
+    release_orphaned_runs,
     release_stale_runs,
     wait_for_database,
 )
-
-BATCH = 4
+from incident_investigation_agent.services.queue_wake import QueueWake
 
 log = logging.getLogger("incident_investigation_agent.worker")
 
@@ -114,21 +114,29 @@ def main() -> None:
         names,
         beat,
     )
+    wake = QueueWake(settings.database_url)
     while True:
         try:
-            worked = _run_available(factory, settings)
+            worked = _run_available(factory, settings, beat)
         except Exception:
             log.exception("worker loop failed")
             worked = False
         if not worked:
-            time.sleep(1)
+            wake.wait(1)
 
 
-def _run_available(factory, settings: Settings) -> bool:
-    """Claim up to BATCH queued cases. Each waiting service gets a slot first."""
+def _run_available(factory, settings: Settings, beat: str) -> bool:
+    """Claim a fair batch that still fits under the in-flight cap."""
     with factory() as session:
+        record_beat(session, name=beat)
         release_stale_runs(session, older_than_minutes=settings.run_timeout_minutes)
-        runs = claim_batch(session, BATCH)
+        release_orphaned_runs(session)
+        runs = claim_available(
+            session,
+            batch=settings.worker_batch,
+            max_running=settings.max_running_runs,
+            worker_name=beat,
+        )
         if not runs:
             session.commit()
             return False

@@ -147,19 +147,39 @@ class Settings:
     connector_module: str = ""
     connector_timeout_seconds: int = 15
     run_timeout_minutes: int = 20
-    max_queued_runs: int = 32
+    max_queued_runs: int = 128
+    max_queued_company: int = 1000
+    max_running_runs: int = 16
+    worker_batch: int = 4
+    max_related_services: int = 4
+    max_connector_calls: int = 48
+    openrouter_api_key: str = ""
+    openrouter_model: str = "openrouter/free"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
     @property
     def token_audience(self) -> str:
         return self.oidc_audience or "case-file"
 
+    def active_model(self) -> str:
+        if self.model_provider == "ollama":
+            return self.ollama_model
+        if self.model_provider == "openrouter":
+            return self.openrouter_model
+        return self.bedrock_model_id
+
     @classmethod
     def from_env(cls) -> Settings:
         provider = _env("MODEL_PROVIDER", "bedrock").lower()
-        if provider not in {"bedrock", "ollama"}:
+        if provider not in {"bedrock", "ollama", "openrouter"}:
             raise ValueError(
-                "MODEL_PROVIDER must be 'bedrock' or 'ollama', "
+                "MODEL_PROVIDER must be 'bedrock', 'ollama', or 'openrouter', "
                 f"got {provider!r}"
+            )
+        openrouter_key = _env("OPENROUTER_API_KEY", "")
+        if provider == "openrouter" and not openrouter_key:
+            raise ValueError(
+                "OPENROUTER_API_KEY is required when MODEL_PROVIDER=openrouter."
             )
         auth_mode = _env("AUTH_MODE", "oidc").lower()
         if auth_mode not in {"oidc", "dev"}:
@@ -203,6 +223,11 @@ class Settings:
             bedrock_model_id=_env(
                 "BEDROCK_MODEL_ID", "global.anthropic.claude-sonnet-4-6"
             ),
+            openrouter_api_key=openrouter_key,
+            openrouter_model=_env("OPENROUTER_MODEL", "openrouter/free"),
+            openrouter_base_url=_env(
+                "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
+            ).rstrip("/"),
             aws_region=_env("AWS_REGION", "us-west-2"),
             aws_endpoint_url=_env("AWS_ENDPOINT_URL", ""),
             log_dir=Path(_env("LOG_DIR", "examples/logs")),
@@ -252,5 +277,10 @@ class Settings:
             connector_module=module,
             connector_timeout_seconds=_int_env("CONNECTOR_TIMEOUT_SECONDS", 15, 1, 60),
             run_timeout_minutes=_int_env("RUN_TIMEOUT_MINUTES", 20, 1, 240),
-            max_queued_runs=_int_env("MAX_QUEUED_RUNS", 32, 1, 500),
+            max_queued_runs=_int_env("MAX_QUEUED_RUNS", 128, 1, 500),
+            max_queued_company=_int_env("MAX_QUEUED_COMPANY", 1000, 1, 10000),
+            max_running_runs=_int_env("MAX_RUNNING_RUNS", 16, 1, 500),
+            worker_batch=_int_env("WORKER_BATCH", 4, 1, 16),
+            max_related_services=_int_env("MAX_RELATED_SERVICES", 4, 1, 8),
+            max_connector_calls=_int_env("MAX_CONNECTOR_CALLS", 48, 1, 400),
         )

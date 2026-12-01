@@ -5,7 +5,7 @@ Case file is for a company that already has incidents and already has some recor
 ## In scope
 
 - One company, one deployment, their data in their database.
-- A person opens a case and asks for an investigation.
+- A person opens a case for one owning service and may name up to four related services their token grants. They ask for an investigation.
 - The agent searches only through enabled, read-only tools.
 - The result is a note on the case, plus evidence the agent recorded.
 - A person decides mitigation and resolution.

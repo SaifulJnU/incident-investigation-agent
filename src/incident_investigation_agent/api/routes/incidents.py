@@ -28,6 +28,7 @@ from incident_investigation_agent.repositories.cases import (
     CASE_PAGE_SIZE,
     active_run,
     add_evidence,
+    clean_related,
     evidence_for,
     get_incident,
     incident_counts,
@@ -35,10 +36,13 @@ from incident_investigation_agent.repositories.cases import (
     move_status,
     open_incident,
     queue_run,
+    queued_company_count,
     queued_run_count,
+    replace_related,
     runs_for,
     status_changes_for,
 )
+from incident_investigation_agent.services.queue_wake import notify_queued
 
 router = APIRouter()
 log = logging.getLogger("incident_investigation_agent.api")
@@ -86,11 +90,14 @@ def counts(
 @router.post("/api/incidents", response_model=IncidentOut, status_code=201)
 def create_incident(
     body: IncidentCreate,
+    request: Request,
     session: Session = Depends(get_db),
     principal: Principal = Depends(get_principal),
 ):
     if not principal.may_access(body.service):
         raise HTTPException(status_code=403, detail="You cannot open a case for this service.")
+    settings: Settings = request.app.state.settings
+    related = _related(principal, body.service, body.related_services, settings.max_related_services)
     started = body.started_at or utcnow()
     if started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
@@ -103,6 +110,7 @@ def create_incident(
         started_at=started,
         opened_by=principal.subject,
         opened_by_name=principal.name,
+        related=related,
     )
 
 
@@ -119,6 +127,7 @@ def incident_detail(
 def update_incident(
     incident_id: uuid.UUID,
     body: IncidentPatch,
+    request: Request,
     session: Session = Depends(get_db),
     principal: Principal = Depends(get_principal),
 ):
@@ -129,6 +138,13 @@ def update_incident(
         incident.severity = body.severity
     if body.summary is not None:
         incident.summary = body.summary
+    if body.related_services is not None:
+        settings: Settings = request.app.state.settings
+        replace_related(
+            session,
+            incident,
+            _related(principal, incident.service, body.related_services, settings.max_related_services),
+        )
     incident.updated_at = utcnow()
     session.flush()
     return incident
@@ -193,11 +209,20 @@ def investigate(
                 "Wait for a run to start, then try again."
             ),
         )
-    model_name = (
-        settings.ollama_model
-        if settings.model_provider == "ollama"
-        else settings.bedrock_model_id
-    )
+    if queued_company_count(session) >= settings.max_queued_company:
+        log.info(
+            "investigation refused case=%s service=%s reason=company_queue_full",
+            incident.id,
+            incident.service,
+        )
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                "The investigation queue is full. "
+                "Wait for a run to start, then try again."
+            ),
+        )
+    model_name = settings.active_model()
     try:
         run = queue_run(
             session,
@@ -219,6 +244,7 @@ def investigate(
         run.id,
         incident.service,
     )
+    notify_queued(session)
     return run
 
 
@@ -241,6 +267,7 @@ def _detail(session: Session, incident):
         "resolved_by": incident.resolved_by,
         "resolved_by_name": incident.resolved_by_name,
         "resolved_at": incident.resolved_at,
+        "related_services": list(incident.related_services),
         "status_changes": [
             {
                 "id": change.id,
@@ -279,6 +306,17 @@ def _detail(session: Session, incident):
             for run in runs_for(session, incident.id)
         ],
     }
+
+
+def _related(principal: Principal, owner: str, names: list[str], limit: int) -> list[str]:
+    try:
+        cleaned = clean_related(owner, names, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for name in cleaned:
+        if not principal.may_access(name):
+            raise HTTPException(status_code=403, detail="You cannot open a case for this service.")
+    return cleaned
 
 
 def _actor(principal: Principal) -> str:

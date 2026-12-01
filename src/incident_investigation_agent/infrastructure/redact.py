@@ -16,6 +16,7 @@ _BEARER = re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 _AWS_ACCESS_KEY = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 _GITHUB_TOKEN = re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")
 _GITHUB_PAT = re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")
+_OPENROUTER_KEY = re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}\b")
 _URL_PASSWORD = re.compile(r"(://[^/\s:@]+:)([^/\s@]+)@")
 _ENV_SECRETS = ("AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_ACCESS_KEY_ID")
 
@@ -38,6 +39,7 @@ def redact(text: str, secrets: Iterable[str] = ()) -> str:
     redacted = _AWS_ACCESS_KEY.sub("[redacted]", redacted)
     redacted = _GITHUB_TOKEN.sub("[redacted]", redacted)
     redacted = _GITHUB_PAT.sub("[redacted]", redacted)
+    redacted = _OPENROUTER_KEY.sub("[redacted]", redacted)
     redacted = _URL_PASSWORD.sub(r"\1[redacted]@", redacted)
     return redacted
 
@@ -51,6 +53,7 @@ def configured_secrets(settings: Settings) -> tuple[str, ...]:
         settings.github_token,
         settings.mcp_token,
         settings.http_token,
+        settings.openrouter_api_key,
         settings.dev_auth_secret,
     ]
     values.extend(user.password for user in settings.dev_users)

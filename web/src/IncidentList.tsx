@@ -69,6 +69,7 @@ export function IncidentList() {
   const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState("");
   const [service, setService] = useState("");
+  const [related, setRelated] = useState("");
   const [summary, setSummary] = useState("");
   const [severity, setSeverity] = useState<Severity>("sev2");
   const [startedAt, setStartedAt] = useState("");
@@ -151,12 +152,17 @@ export function IncidentList() {
     setSaving(true);
     setFormError(null);
     try {
+      const relatedServices = related
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
       const created = await createIncident({
         title,
         service,
         summary,
         severity,
         started_at: startedAt.trim() || undefined,
+        related_services: relatedServices,
       });
       navigate(`/incidents/${created.id}`);
     } catch (err: unknown) {
@@ -168,6 +174,7 @@ export function IncidentList() {
   function useSample() {
     setTitle(SAMPLE.title);
     setService(SAMPLE.service);
+    setRelated("payments-api");
     setSummary(SAMPLE.summary);
     setSeverity(SAMPLE.severity);
     setStartedAt(SAMPLE.started_at);
@@ -203,6 +210,14 @@ export function IncidentList() {
               </select>
             </label>
           </div>
+          <label>
+            Related services
+            <input
+              value={related}
+              onChange={(event) => setRelated(event.target.value)}
+              placeholder="payments-api, vault"
+            />
+          </label>
           <label>
             Started (UTC)
             <input

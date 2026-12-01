@@ -14,7 +14,13 @@ from incident_investigation_agent.core.logging import bind_investigation
 from incident_investigation_agent.db.models import Incident, InvestigationRun, WorkerBeat, utcnow
 from incident_investigation_agent.db.session import database_ready
 from incident_investigation_agent.infrastructure.redact import configured_secrets, redact
-from incident_investigation_agent.repositories.cases import DbCaseStore, move_status
+from incident_investigation_agent.repositories.cases import (
+    DbCaseStore,
+    lock_queue,
+    move_status,
+    running_run_count,
+)
+from incident_investigation_agent.services.heartbeat import worker_alive
 from incident_investigation_agent.services.agent import build_note_agent
 from incident_investigation_agent.infrastructure.connectors.catalog import word_labels
 from incident_investigation_agent.services.gather import SearchBatch, gather
@@ -56,6 +62,25 @@ def release_stale_runs(session: Session, *, older_than_minutes: int) -> int:
         ).all()
     )
     return _fail_abandoned(session, runs, reason="timeout")
+
+
+def release_orphaned_runs(session: Session) -> int:
+    """Fail running rows whose worker heartbeat is missing or stale.
+
+    A live worker that is stuck still has a fresh heartbeat. That run waits
+    until ``RUN_TIMEOUT_MINUTES``. A process that died frees its slot on the
+    next loop, because the row names a heartbeat that is gone.
+    """
+    runs = list(
+        session.scalars(
+            select(InvestigationRun).where(
+                InvestigationRun.status == "running",
+                InvestigationRun.worker_name != "",
+            )
+        ).all()
+    )
+    stale = [run for run in runs if not worker_alive(session, name=run.worker_name)]
+    return _fail_abandoned(session, stale, reason="worker-stopped")
 
 
 def release_held_runs(session: Session, run_ids) -> int:
@@ -130,7 +155,23 @@ def claim_next(session: Session) -> InvestigationRun | None:
     return run
 
 
-def claim_batch(session: Session, limit: int) -> list[InvestigationRun]:
+def claim_available(
+    session: Session,
+    *,
+    batch: int,
+    max_running: int,
+    worker_name: str = "",
+) -> list[InvestigationRun]:
+    """Claim up to ``batch`` runs, and never past the in-flight cap."""
+    lock_queue(session)
+    room = max_running - running_run_count(session)
+    limit = min(batch, room)
+    if limit < 1:
+        return []
+    return claim_batch(session, limit, worker_name=worker_name)
+
+
+def claim_batch(session: Session, limit: int, worker_name: str = "") -> list[InvestigationRun]:
     """Claim several queued runs, one service before a second from the same service.
 
     The oldest checkout runs must not fill the batch while payments is waiting.
@@ -179,6 +220,7 @@ def claim_batch(session: Session, limit: int) -> list[InvestigationRun]:
     for run in runs:
         run.status = "running"
         run.started_at = now
+        run.worker_name = (worker_name or "")[:128]
         incident = session.get(Incident, run.incident_id)
         if incident is not None and incident.status == "open":
             actor, name = _requester(run)
@@ -187,9 +229,7 @@ def claim_batch(session: Session, limit: int) -> list[InvestigationRun]:
 
 
 def execute(factory: sessionmaker[Session], settings: Settings, run_id, investigate=None) -> None:
-    model_name = (
-        settings.ollama_model if settings.model_provider == "ollama" else settings.bedrock_model_id
-    )
+    model_name = settings.active_model()
     with factory() as session:
         now = utcnow()
         incident_id = session.scalars(
@@ -227,6 +267,7 @@ def execute(factory: sessionmaker[Session], settings: Settings, run_id, investig
                 started_at=incident.started_at,
             )
             service_name = incident.service
+            related = tuple(incident.related_services)
             session.commit()
 
     if missing:
@@ -246,7 +287,7 @@ def execute(factory: sessionmaker[Session], settings: Settings, run_id, investig
             settings.model_provider,
         )
         try:
-            report = runner(settings, store, prompt, service_name)
+            report = runner(settings, store, prompt, service_name, related)
         except Exception as exc:
             safe = redact(str(exc), configured_secrets(settings))[:2000]
             detail = safe.splitlines()[0][:300] if safe else exc.__class__.__name__
@@ -277,6 +318,7 @@ def investigate_text(
     store: EvidenceStore,
     prompt: str,
     service: str | None,
+    related: tuple[str, ...] = (),
 ) -> str:
     """Search the enabled connectors, keep the lines, and write one note.
 
@@ -284,7 +326,7 @@ def investigate_text(
     in the brief is the case time. The model does not choose the searches and
     does not call tools.
     """
-    batch = gather(settings, service, prompt, case_started_at(prompt))
+    batch = gather(settings, service, prompt, case_started_at(prompt), related=related)
     _record_findings(store, batch.spans)
     _record_findings(store, batch.findings)
     note = _note_prompt(prompt, batch)
@@ -311,7 +353,13 @@ def _note_prompt(prompt: str, batch: SearchBatch) -> str:
         parts.extend(item.summary for item in batch.spans)
         parts.append("")
     parts.append("Matching lines:")
-    if batch.findings:
+    grouped = _grouped_findings(batch.findings)
+    if grouped:
+        for name, lines in grouped:
+            parts.append(name)
+            parts.extend(lines)
+            parts.append("")
+    elif batch.findings:
         parts.extend(item.summary for item in batch.findings)
     else:
         parts.append("No matching lines.")
@@ -323,6 +371,21 @@ def _note_prompt(prompt: str, batch: SearchBatch) -> str:
         parts.extend(["", "No match for " + ", ".join(other) + "."])
     parts.extend(["", "Write the incident note from these lines."])
     return "\n".join(parts)
+
+
+def _grouped_findings(findings: tuple) -> list[tuple[str, list[str]]] | None:
+    """One block per service when this run searched more than the owner."""
+    if not any(item.service for item in findings):
+        return None
+    order: list[str] = []
+    buckets: dict[str, list[str]] = {}
+    for item in findings:
+        name = item.service or "service"
+        if name not in buckets:
+            order.append(name)
+            buckets[name] = []
+        buckets[name].append(item.summary)
+    return [(name, buckets[name]) for name in order]
 
 
 def _other_misses(misses: tuple[str, ...]) -> tuple[str, ...]:

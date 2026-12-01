@@ -15,7 +15,7 @@ from sqlalchemy import (
     Uuid,
     text,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 def utcnow() -> datetime:
@@ -57,6 +57,16 @@ class Incident(Base):
     resolved_by: Mapped[str] = mapped_column(String(200), default="")
     resolved_by_name: Mapped[str] = mapped_column(String(200), default="")
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    service_links: Mapped[list["IncidentService"]] = relationship(
+        back_populates="incident",
+        cascade="all, delete-orphan",
+        order_by="IncidentService.service",
+    )
+
+    @property
+    def related_services(self) -> list[str]:
+        """Services searched beside the owner. The owner stays on ``service``."""
+        return [row.service for row in self.service_links if row.role == "related"]
 
 
 class StatusChange(Base):
@@ -108,6 +118,29 @@ class EvidenceItem(Base):
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class IncidentService(Base):
+    """The owning service, plus the related services this case may search."""
+
+    __tablename__ = "incident_services"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('owner', 'related')",
+            name="ck_incident_service_role",
+        ),
+        Index("uq_incident_service", "incident_id", "service", unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("incidents.id", ondelete="CASCADE"),
+        index=True,
+    )
+    service: Mapped[str] = mapped_column(String(120))
+    role: Mapped[str] = mapped_column(String(16))
+    incident: Mapped[Incident] = relationship(back_populates="service_links")
+
+
 class InvestigationRun(Base):
     __tablename__ = "investigation_runs"
     __table_args__ = (
@@ -122,6 +155,13 @@ class InvestigationRun(Base):
             postgresql_where=text("status IN ('queued', 'running')"),
             sqlite_where=text("status IN ('queued', 'running')"),
         ),
+        Index(
+            "ix_investigation_runs_queued",
+            "created_at",
+            "id",
+            postgresql_where=text("status = 'queued'"),
+            sqlite_where=text("status = 'queued'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -131,6 +171,7 @@ class InvestigationRun(Base):
         index=True,
     )
     status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    worker_name: Mapped[str] = mapped_column(String(128), default="")
     provider: Mapped[str] = mapped_column(String(32), default="")
     model_name: Mapped[str] = mapped_column(String(512), default="")
     requested_by: Mapped[str] = mapped_column(String(200), default="")

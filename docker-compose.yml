@@ -42,10 +42,14 @@ services:
       dockerfile: deploy/api.Dockerfile
     environment: &app-env
       DATABASE_URL: postgresql+psycopg://investigator:investigator@postgres:5432/investigations
-      # Local compose always uses Ollama. A host MODEL_PROVIDER=bedrock must not leak in.
-      MODEL_PROVIDER: ollama
+      # Ollama unless this machine's .env sets LOCAL_MODEL_PROVIDER.
+      # A host MODEL_PROVIDER=bedrock does not leak in.
+      MODEL_PROVIDER: ${LOCAL_MODEL_PROVIDER:-ollama}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openrouter/free}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       BEDROCK_MODEL_ID: ${BEDROCK_MODEL_ID:-global.anthropic.claude-sonnet-4-6}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       # Floci stands in for CloudWatch. Leave AWS_ENDPOINT_URL empty for real AWS.

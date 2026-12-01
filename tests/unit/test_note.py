@@ -45,7 +45,7 @@ def test_an_empty_note_is_refused():
 
 
 def test_investigate_text_stores_the_limited_note(monkeypatch, tmp_path):
-    def fake_gather(_settings, _service, _hint, _started):
+    def fake_gather(_settings, _service, _hint, _started, related=()):
         return SearchBatch("", ())
 
     def fake_agent(_settings):

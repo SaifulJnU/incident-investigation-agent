@@ -164,6 +164,9 @@ export function IncidentSheet() {
         <div className="head-copy">
           <h1>{detail.title}</h1>
           <p className="service">{detail.service}</p>
+          {detail.related_services.length > 0 ? (
+            <p className="service">Also {detail.related_services.join(", ")}</p>
+          ) : null}
           <p className="head-status">
             <span className={`chip ${detail.severity}`}>{SEVERITY_LABEL[detail.severity]}</span>
             <span className={`chip ${detail.status}`}>{STATUS_LABEL[detail.status]}</span>

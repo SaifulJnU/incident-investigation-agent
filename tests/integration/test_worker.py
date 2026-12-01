@@ -15,12 +15,15 @@ from incident_investigation_agent.db.models import (
     utcnow,
 )
 from incident_investigation_agent.repositories.cases import open_incident, queue_run
+from incident_investigation_agent.services.heartbeat import record_beat
 from incident_investigation_agent.services.investigation import (
     TIMEOUT_ERROR,
     WORKER_STOPPED_ERROR,
+    claim_available,
     claim_batch,
     execute,
     release_held_runs,
+    release_orphaned_runs,
     release_stale_runs,
 )
 from incident_investigation_agent.worker import release_on_stop
@@ -57,7 +60,7 @@ def test_execute_stores_the_note_and_reopens_the_case():
         run_id = run.id
         session.commit()
 
-    def investigate(_settings, store, prompt, _service):
+    def investigate(_settings, store, prompt, _service, _related=()):
         assert "Checkout errors" in prompt
         store.add("hypothesis", "The card vault timed out.", "agent")
         return "Leading cause: vault timeout."
@@ -103,7 +106,7 @@ def test_execute_records_a_failure():
         run_id = run.id
         session.commit()
 
-    def investigate(_settings, _store, _prompt, _service):
+    def investigate(_settings, _store, _prompt, _service, _related=()):
         raise RuntimeError("ollama is not running")
 
     execute(factory, _settings(), run_id, investigate)
@@ -224,10 +227,10 @@ def test_a_second_finish_leaves_the_first_note():
         run_id = run.id
         session.commit()
 
-    def first(_settings, _store, _prompt, _service):
+    def first(_settings, _store, _prompt, _service, _related=()):
         return "Leading cause: vault timeout."
 
-    def second(_settings, _store, _prompt, _service):
+    def second(_settings, _store, _prompt, _service, _related=()):
         return "Leading cause: a later guess."
 
     execute(factory, _settings(), run_id, first)
@@ -263,7 +266,7 @@ def test_a_note_written_while_the_model_runs_is_kept():
         run_id = run.id
         session.commit()
 
-    def investigate(_settings, _store, _prompt, _service):
+    def investigate(_settings, _store, _prompt, _service, _related=()):
         from incident_investigation_agent.services.investigation import _finish
 
         assert _finish(factory, run_id, status="completed", report="Leading cause: vault timeout.")
@@ -299,7 +302,7 @@ def test_stopping_during_the_note_does_not_put_the_run_back():
         run_id = run.id
         session.commit()
 
-    def investigate(_settings, _store, _prompt, _service):
+    def investigate(_settings, _store, _prompt, _service, _related=()):
         with factory() as session:
             release_held_runs(session, [run_id])
             session.commit()
@@ -359,6 +362,127 @@ def test_a_claim_gives_each_waiting_service_a_slot():
         "checkout-api",
         "checkout-api",
     ]
+
+
+def test_a_full_in_flight_cap_claims_nothing():
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    base = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+    with factory() as session:
+        for index in range(4):
+            incident = open_incident(
+                session,
+                title=f"Running {index}",
+                summary="Already in progress.",
+                service="checkout-api",
+                severity="sev1",
+                started_at=base,
+            )
+            run = queue_run(session, incident, provider="ollama", model_name="llama3.1")
+            run.status = "running"
+            run.started_at = base
+        waiting = open_incident(
+            session,
+            title="Still queued",
+            summary="Not started.",
+            service="payments-api",
+            severity="sev2",
+            started_at=base,
+        )
+        queue_run(session, waiting, provider="ollama", model_name="llama3.1")
+        session.commit()
+        claimed = claim_available(session, batch=4, max_running=4, worker_name="worker-a")
+        session.commit()
+    assert claimed == []
+
+
+def test_a_dead_worker_frees_its_running_runs():
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    base = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+    with factory() as session:
+        held = open_incident(
+            session,
+            title="Held by a dead worker",
+            summary="The process is gone.",
+            service="checkout-api",
+            severity="sev1",
+            started_at=base,
+        )
+        run = queue_run(session, held, provider="ollama", model_name="llama3.1")
+        run.status = "running"
+        run.started_at = utcnow()
+        run.worker_name = "gone-worker"
+        live = open_incident(
+            session,
+            title="Held by a live worker",
+            summary="Still beating.",
+            service="payments-api",
+            severity="sev2",
+            started_at=base,
+        )
+        current = queue_run(session, live, provider="ollama", model_name="llama3.1")
+        current.status = "running"
+        current.started_at = utcnow()
+        current.worker_name = "live-worker"
+        record_beat(session, name="live-worker")
+        queued = open_incident(
+            session,
+            title="Waiting",
+            summary="Needs a slot.",
+            service="checkout-api",
+            severity="sev2",
+            started_at=base,
+        )
+        waiting = queue_run(session, queued, provider="ollama", model_name="llama3.1")
+        session.commit()
+        released = release_orphaned_runs(session)
+        claimed = claim_available(session, batch=4, max_running=2, worker_name="live-worker")
+        session.commit()
+        failed = session.get(InvestigationRun, run.id)
+        kept = session.get(InvestigationRun, current.id)
+    assert released == 1
+    assert failed.status == "failed"
+    assert failed.error == WORKER_STOPPED_ERROR
+    assert kept.status == "running"
+    assert [item.id for item in claimed] == [waiting.id]
+
+
+def test_a_queued_run_is_claimed_without_a_notification():
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    base = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+    with factory() as session:
+        incident = open_incident(
+            session,
+            title="Checkout errors",
+            summary="500s after the deploy.",
+            service="checkout-api",
+            severity="sev1",
+            started_at=base,
+        )
+        run = queue_run(session, incident, provider="ollama", model_name="llama3.1")
+        session.commit()
+        claimed = claim_batch(session, 1, worker_name="worker-a")
+        session.commit()
+    assert [item.id for item in claimed] == [run.id]
+    assert claimed[0].worker_name == "worker-a"
+    assert claimed[0].status == "running"
 
 
 def test_a_claim_fills_spare_slots_from_one_service():

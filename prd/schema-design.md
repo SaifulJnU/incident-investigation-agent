@@ -151,6 +151,7 @@ Indexes:
 | --- | --- | --- |
 | `ix_investigation_runs_incident_id` | `incident_id` | Load the history of one case |
 | `ix_investigation_runs_status` | `status` | Find queued work |
+| `ix_investigation_runs_queued` | `created_at`, `id` where `status = 'queued'` | Rank the waiting set without scanning finished runs |
 | `uq_incident_active_run` | `incident_id` unique where `status IN ('queued', 'running')` | One in-flight investigation per case |
 
 The worker claims work with:
@@ -166,7 +167,22 @@ FOR UPDATE SKIP LOCKED;
 
 `SKIP LOCKED` lets a second worker take the next queued row instead of waiting on the row the first worker holds. Each process writes its own heartbeat row, so a second worker is safe to run. The claim query was already safe for more than one.
 
-The worker claims up to four rows, not one. It ranks queued runs by service, oldest first inside that service, then takes rank 1 of every waiting service before rank 2 of a service already chosen. Those rows are locked with `FOR UPDATE SKIP LOCKED`. Four older checkout runs do not fill the batch while payments is waiting. A service with nothing else queued still fills the spare slots.
+The worker claims up to `WORKER_BATCH` rows (4 unless the environment says otherwise), and it claims fewer when `MAX_RUNNING_RUNS` runs are already in flight (16 unless the environment says otherwise). It ranks queued runs by the owning service, oldest first inside that service, then takes rank 1 of every waiting service before rank 2 of a service already chosen. Those rows are locked with `FOR UPDATE SKIP LOCKED`. The claim sets `worker_name` to that process's heartbeat name. Four older checkout runs do not fill the batch while payments is waiting. A service with nothing else queued still fills the spare slots. After the insert commits, the API sends `NOTIFY investigation_queued`. A worker that misses the notice still polls once a second.
+
+`worker_name` is `varchar(128)`, empty until the claim. A running row whose `worker_name` has no fresh heartbeat is failed with `The worker stopped before this run finished.` A running row with an empty `worker_name` waits for `RUN_TIMEOUT_MINUTES`.
+
+### 2.3.1 `incident_services`
+
+The owning service stays on `incidents.service`. This table records that owner and any related services the case may search.
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `id` | `uuid` | no | Primary key |
+| `incident_id` | `uuid` | no | Parent case |
+| `service` | `varchar(120)` | no | Service name |
+| `role` | `varchar(16)` | no | `owner` or `related` |
+
+Check: `ck_incident_service_role`. Unique: `uq_incident_service` on `incident_id`, `service`. A case has one owner row and at most `MAX_RELATED_SERVICES` related rows (4 unless the environment says otherwise). Every name must be on the opener's token.
 
 ### 2.4 `worker_beats`
 
@@ -221,7 +237,7 @@ Each of those writes also inserts `status_changes`. Moving to `investigating` re
 | From | To | Columns set |
 | --- | --- | --- |
 | (insert) | `queued` | `created_at`, `provider`, `model_name` |
-| `queued` | `running` | `started_at` |
+| `queued` | `running` | `started_at`, `worker_name` |
 | `running` | `completed` | `finished_at`, `report` |
 | `running` | `failed` | `finished_at`, `error` |
 
@@ -229,7 +245,7 @@ The first `completed` or `failed` wins. A later finish does not replace `report`
 
 Finished runs stay on the case. A later Investigate inserts a new row. The partial unique index rejects a second `queued` or `running` row for the same `incident_id`. The API turns that integrity error into HTTP 409.
 
-The API also counts rows with `status` = `queued` for the case's service before it inserts. At `MAX_QUEUED_RUNS` for that service (32 unless the environment says otherwise) it returns 429 and writes nothing. Another service is not part of that count. On Postgres that count takes a transaction lock, so two requests cannot both pass the cap. A `running`, `completed`, or `failed` row does not count.
+The API also counts rows with `status` = `queued` for the case's service before it inserts, and counts every queued row for the company. At `MAX_QUEUED_RUNS` for that service (128 unless the environment says otherwise), or at `MAX_QUEUED_COMPANY` for the company (1000 unless the environment says otherwise), it returns 429 and writes nothing. On Postgres that count takes a transaction lock, so two requests cannot both pass the cap. The same lock is held while a worker counts running rows and claims. A `running`, `completed`, or `failed` row does not count toward the waiting caps.
 
 ## 4. Use cases and the rows they write
 
@@ -332,4 +348,4 @@ Company A and Company B run the same images. Each has its own PostgreSQL databas
 
 ## 6. Revision
 
-`alembic/versions/0001_case_file.py` creates the three tables, the four check constraints, the foreign keys, and the indexes in section 2. `0002_actors` adds `incidents.opened_by` and `investigation_runs.requested_by`. `0003_case_actors` adds the display names, who mitigated or resolved the case, and an index on `incidents.status` for the case list filter. `0004_worker_beat` adds `worker_beats`. `0005_status_history` adds `status_changes`. `0006_worker_beat_name` widens `worker_beats.name` so a host and a process id both fit. The API image listens while `alembic upgrade head` retries. `/api/live` stays 200. `/api/ready` stays 503 until `incidents` can be read. The worker waits until `investigation_runs` and `worker_beats` can be selected.
+`alembic/versions/0001_case_file.py` creates the three tables, the four check constraints, the foreign keys, and the indexes in section 2. `0002_actors` adds `incidents.opened_by` and `investigation_runs.requested_by`. `0003_case_actors` adds the display names, who mitigated or resolved the case, and an index on `incidents.status` for the case list filter. `0004_worker_beat` adds `worker_beats`. `0005_status_history` adds `status_changes`. `0006_worker_beat_name` widens `worker_beats.name` so a host and a process id both fit. `0007_queue_and_related` adds `investigation_runs.worker_name`, the queued partial index, and `incident_services`, and copies each existing case into an owner row. The API image listens while `alembic upgrade head` retries. `/api/live` stays 200. `/api/ready` stays 503 until `incidents` can be read. The worker waits until `investigation_runs` and `worker_beats` can be selected.

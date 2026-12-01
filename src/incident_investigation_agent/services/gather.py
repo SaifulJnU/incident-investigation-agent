@@ -149,6 +149,7 @@ class Finding:
     kind: str
     summary: str
     source: str
+    service: str = ""
 
 
 @dataclass(frozen=True)
@@ -171,39 +172,169 @@ def gather(
     service: str | None,
     hint: str = "",
     started_at: datetime | None = None,
+    related: tuple[str, ...] = (),
 ) -> SearchBatch:
+    """Search the owner in full, then each related service with the symptom queries.
+
+    A related service does not get the extra words from the brief, and it does
+    not get a follow-up search. Calls past ``MAX_CONNECTOR_CALLS`` are recorded
+    as not searched. The owner is searched first.
+    """
     names = enabled_connectors(settings.app_env, settings.connectors)
     queries = _queries(hint, service)
-    jobs = _jobs(settings, service, names, queries, started_at=started_at)
-    if not jobs:
+    if not names:
         batch = SearchBatch("No connectors are enabled.", ())
         _log_search(names, batch)
         return batch
     timeout = settings.connector_timeout_seconds
+    cap = settings.max_connector_calls
+    owner = _search_service(
+        settings,
+        service,
+        names,
+        queries,
+        timeout,
+        started_at,
+        follow=True,
+        budget=cap,
+    )
+    used = owner.calls
+    label = service if related else ""
+    batches = [_named(owner.batch, label or "")]
+    notes: list[str] = []
+    if owner.skipped and service:
+        notes.append(_limit_line(service, owner.calls))
+    seen = {service} if service else set()
+    for other in related:
+        name = other.strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        short = _queries(hint, name, words=False)
+        piece = _search_service(
+            settings,
+            name,
+            names,
+            short,
+            timeout,
+            started_at,
+            follow=False,
+            budget=max(cap - used, 0),
+        )
+        used += piece.calls
+        if piece.skipped:
+            notes.append(_limit_line(name, piece.calls))
+        batches.append(_named(piece.batch, name))
+    batch = batches[0]
+    for extra in batches[1:]:
+        batch = _merge(batch, extra)
+    if notes:
+        batch = _add_unchecked(batch, tuple(notes))
+    _log_search(names, batch)
+    return batch
+
+
+@dataclass(frozen=True)
+class _Piece:
+    batch: SearchBatch
+    calls: int
+    skipped: bool
+
+
+def _search_service(
+    settings: Settings,
+    service: str | None,
+    names: tuple[str, ...],
+    queries: tuple[str, ...],
+    timeout: float,
+    started_at: datetime | None,
+    *,
+    follow: bool,
+    budget: int,
+) -> _Piece:
+    planned = _jobs(settings, service, names, queries, started_at=started_at)
+    room = max(budget, 0)
+    jobs = planned[:room]
+    skipped = len(jobs) < len(planned)
+    calls = len(jobs)
+    if not jobs:
+        return _Piece(SearchBatch("", ()), 0, skipped)
     batch = _combine(_collect(jobs, timeout))
-    follow = _follow_query(batch.findings, queries, service)
-    if follow:
+    follow_query = _follow_query(batch.findings, queries, service) if follow else None
+    if follow_query:
         more = _jobs(
             settings,
             service,
             names,
-            (follow,),
+            (follow_query,),
             include_once=False,
             started_at=started_at,
         )
+        follow_room = room - calls
+        if len(more) > follow_room:
+            skipped = True
+            more = more[:follow_room]
         if more:
             batch = _merge(batch, _combine(_collect(more, timeout)))
+            calls += len(more)
     titles = word_titles(settings)
     batch = _with_spans(
         batch,
         _span_findings(settings, names, batch, started_at)
-        + _query_findings(batch, follow, titles)
-        + _count_findings(batch, follow, titles)
-        + _gap_findings(batch, follow, titles)
-        + _fail_findings(batch, follow, titles),
+        + _query_findings(batch, follow_query, titles)
+        + _count_findings(batch, follow_query, titles)
+        + _gap_findings(batch, follow_query, titles)
+        + _fail_findings(batch, follow_query, titles),
     )
-    _log_search(names, batch)
-    return batch
+    return _Piece(batch, calls, skipped)
+
+
+def _named(batch: SearchBatch, service: str) -> SearchBatch:
+    """Prefix stored lines with the service when this run searches more than one."""
+    if not service:
+        return batch
+    prefix = f"{service}: "
+
+    def tag(item: Finding) -> Finding:
+        summary = item.summary if item.summary.startswith(prefix) else prefix + item.summary
+        return Finding(item.kind, _clip_finding(summary), item.source, service)
+
+    unchecked = tuple(
+        line if line.startswith(prefix) else prefix + line for line in batch.unchecked
+    )
+    return SearchBatch(
+        batch.text,
+        tuple(tag(item) for item in batch.findings),
+        batch.misses,
+        unchecked,
+        tuple(tag(item) for item in batch.spans),
+        batch.asked,
+        batch.failed,
+        batch.counts,
+    )
+
+
+def _add_unchecked(batch: SearchBatch, lines: tuple[str, ...]) -> SearchBatch:
+    unchecked = list(batch.unchecked)
+    for line in lines:
+        if line not in unchecked:
+            unchecked.append(line)
+    return SearchBatch(
+        batch.text,
+        batch.findings,
+        batch.misses,
+        tuple(unchecked),
+        batch.spans,
+        batch.asked,
+        batch.failed,
+        batch.counts,
+    )
+
+
+def _limit_line(service: str, calls: int) -> str:
+    if calls:
+        return f"{service} was not fully searched. This run reached its search limit."
+    return f"{service} was not searched. This run reached its search limit."
 
 
 def _log_search(names: tuple[str, ...], batch: SearchBatch) -> None:
@@ -450,7 +581,7 @@ def _join_queries(words: list[str]) -> str:
     return ", ".join(words[:-1]) + ", and " + words[-1]
 
 
-def _queries(hint: str, service: str | None) -> tuple[str, ...]:
+def _queries(hint: str, service: str | None, *, words: bool = True) -> tuple[str, ...]:
     """Search timeout, timed out, and 500, then a version or status code named in the case.
 
     The version and the status code are kept even when they are written after the
@@ -489,6 +620,8 @@ def _queries(hint: str, service: str | None) -> tuple[str, ...]:
         extras.append(chosen)
         if len(extras) == _EXTRA_QUERIES:
             break
+    if not words:
+        return (*QUERIES, *versions, *codes)
     return (*QUERIES, *versions, *codes, *extras)
 
 
