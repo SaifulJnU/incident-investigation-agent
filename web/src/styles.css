@@ -851,6 +851,37 @@ button:disabled {
   border-left: 3px solid var(--night);
 }
 
+.hypotheses {
+  margin-top: 1.35rem;
+  padding-top: 1.15rem;
+  border-top: 1px solid var(--line);
+  max-width: 70ch;
+}
+
+.hypotheses h2 {
+  margin-bottom: 0.35rem;
+}
+
+.hypothesis {
+  margin-top: 1rem;
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--night);
+}
+
+.hypothesis .cites {
+  list-style: none;
+  margin: 0.65rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.hypothesis .cites li {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
 .note-form {
   margin-top: 1.35rem;
   padding-top: 1.15rem;

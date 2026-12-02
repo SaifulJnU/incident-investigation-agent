@@ -1,7 +1,8 @@
 """Strands wrappers for evidence and connectors.
 
-Investigate does not call these. The worker and the command line search in
-gather and store each matching line themselves.
+The investigation agent builds its own search tools, one per enabled search,
+so it can name the service and use the case start time. These wrappers remain
+for a caller that wants the same connector bound to one service.
 """
 
 from __future__ import annotations

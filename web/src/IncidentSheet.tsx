@@ -7,6 +7,7 @@ import {
   updateIncident,
   type CaseStatus,
   type EvidenceKind,
+  type Hypothesis,
   type IncidentDetail,
   type Run,
 } from "./api";
@@ -23,6 +24,16 @@ const NOTE_KINDS: { value: EvidenceKind; label: string }[] = [
   { value: "change", label: "Change" },
   { value: "hypothesis", label: "Hypothesis" },
 ];
+
+const CONFIDENCE_LABEL = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+} as const;
+
+function readable(text: string): string {
+  return text.replace(/confirmed root cause/gi, "hypothesis").replace(/root cause/gi, "hypothesis");
+}
 
 const KIND_LABEL: Record<EvidenceKind, string> = {
   symptom: "Symptom",
@@ -268,13 +279,14 @@ export function IncidentSheet() {
                     {entry.error}
                   </p>
                 ) : null}
-                {entry.report ? <div className="report">{entry.report}</div> : null}
+                {entry.report ? <div className="report">{readable(entry.report)}</div> : null}
                 {entry.meta ? <p className="quiet">{entry.meta}</p> : null}
               </li>
             ))}
           </ol>
         )}
       </section>
+      <Hypotheses detail={detail} />
       <form onSubmit={onNote} className="intake note-form">
         <h2>Add a note</h2>
         <label>
@@ -333,7 +345,9 @@ function caseClock(detail: IncidentDetail): ClockEntry[] {
       at: item.recorded_at,
       label: KIND_LABEL[item.kind],
       body: item.summary,
-      meta: item.source,
+      meta: [item.source, item.observed_at ? `Observed ${formatWhen(item.observed_at)}` : ""]
+        .filter(Boolean)
+        .join(" · "),
       mono: item.kind === "log",
       report: "",
       error: "",
@@ -352,7 +366,7 @@ function caseClock(detail: IncidentDetail): ClockEntry[] {
       body: "",
       meta: bits.join(", "),
       mono: false,
-      report: run.id === latestId ? "" : run.report || "",
+      report: run.id === latestId ? "" : readable(run.report || ""),
       error: run.error || "",
       order: 2,
     });
@@ -364,6 +378,57 @@ function caseClock(detail: IncidentDetail): ClockEntry[] {
     }
     return left.order - right.order;
   });
+}
+
+function Hypotheses({ detail }: { detail: IncidentDetail }) {
+  const rows = detail.hypotheses ?? [];
+  if (rows.length === 0) {
+    return null;
+  }
+  const evidence = new Map(detail.evidence.map((item) => [item.id, item]));
+  return (
+    <section className="hypotheses">
+      <h2>Hypotheses</h2>
+      <p className="quiet">Each row cites the evidence that supports it. Confidence follows that evidence.</p>
+      {rows.map((row) => (
+        <HypothesisCard key={row.id} row={row} evidence={evidence} />
+      ))}
+    </section>
+  );
+}
+
+function HypothesisCard({
+  row,
+  evidence,
+}: {
+  row: Hypothesis;
+  evidence: Map<string, IncidentDetail["evidence"][number]>;
+}) {
+  const cited = row.evidence_ids
+    .map((id) => evidence.get(id))
+    .filter((item): item is IncidentDetail["evidence"][number] => item !== undefined);
+  const label = row.role === "alternative" ? "Alternative" : "Hypothesis";
+  return (
+    <article className="hypothesis">
+      <p className="kind">
+        {label} · {CONFIDENCE_LABEL[row.confidence]}
+      </p>
+      <p>{readable(row.text)}</p>
+      {cited.length > 0 ? (
+        <ul className="cites">
+          {cited.map((item) => (
+            <li key={item.id}>
+              <p className="quiet">
+                {item.source}
+                {item.observed_at ? ` · Observed ${formatWhen(item.observed_at)}` : ""}
+              </p>
+              <p className={item.kind === "log" ? "log-body" : undefined}>{item.summary}</p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </article>
+  );
 }
 
 function runLabel(run: Run): string {
@@ -400,7 +465,7 @@ function RunRecord({ run, now, showTaken = true }: { run: Run; now: number; show
           {run.error}
         </p>
       ) : null}
-      {run.report ? <div className="report">{run.report}</div> : null}
+      {run.report ? <div className="report">{readable(run.report)}</div> : null}
       {showTaken && taken ? <p className="taken">Time taken: {taken}</p> : null}
     </article>
   );

@@ -31,6 +31,7 @@ from incident_investigation_agent.repositories.cases import (
     clean_related,
     evidence_for,
     get_incident,
+    hypotheses_for,
     incident_counts,
     list_incidents,
     move_status,
@@ -286,8 +287,22 @@ def _detail(session: Session, incident):
                 "summary": item.summary,
                 "source": item.source,
                 "recorded_at": item.recorded_at,
+                "observed_at": item.observed_at,
             }
             for item in evidence_for(session, incident.id)
+        ],
+        "hypotheses": [
+            {
+                "id": row.id,
+                "run_id": row.run_id,
+                "role": row.role,
+                "text": row.body,
+                "confidence": row.confidence,
+                "status": row.status,
+                "evidence_ids": [link.evidence_id for link in row.links],
+                "created_at": row.created_at,
+            }
+            for row in hypotheses_for(session, incident.id)
         ],
         "runs": [
             {

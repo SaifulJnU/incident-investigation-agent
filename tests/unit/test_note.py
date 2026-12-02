@@ -4,7 +4,6 @@ import pytest
 
 from incident_investigation_agent.core.config import Settings
 from incident_investigation_agent.infrastructure.file_case import CaseStore
-from incident_investigation_agent.services.gather import Finding, SearchBatch
 from incident_investigation_agent.services.investigation import investigate_text
 from incident_investigation_agent.services.report import keep_note
 
@@ -39,26 +38,24 @@ def test_a_tool_call_line_is_dropped():
     assert keep_note("<tool>restart</tool>") == _LIMIT
 
 
+def test_a_note_does_not_keep_a_confirmed_cause():
+    note = keep_note("Leading cause: this is the confirmed root cause.")
+    assert "root cause" not in note.lower()
+    assert "hypothesis" in note
+
+
 def test_an_empty_note_is_refused():
     with pytest.raises(RuntimeError, match="empty note"):
         keep_note("  \n")
 
 
 def test_investigate_text_stores_the_limited_note(monkeypatch, tmp_path):
-    def fake_gather(_settings, _service, _hint, _started, related=()):
-        return SearchBatch("", ())
+    def fake_case(*_args, **_kwargs):
+        return "Impact: checkout is failing.\nI restarted checkout."
 
-    def fake_agent(_settings):
-        return lambda _note: "Impact: checkout is failing.\nI restarted checkout."
-
-    monkeypatch.setattr("incident_investigation_agent.services.investigation.gather", fake_gather)
     monkeypatch.setattr(
-        "incident_investigation_agent.services.investigation.build_note_agent",
-        fake_agent,
-    )
-    monkeypatch.setattr(
-        "incident_investigation_agent.services.investigation.message_text",
-        lambda value: value,
+        "incident_investigation_agent.services.investigation.investigate_case",
+        fake_case,
     )
     report = investigate_text(
         Settings(

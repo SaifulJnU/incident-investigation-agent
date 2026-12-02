@@ -2,7 +2,7 @@
 
 Case file does not replace the systems a company already runs. It reads them, then writes the note in its own database. Turn on the systems this company has. Leave the rest off.
 
-The console does not change when the list changes. The model does not choose the searches.
+The console does not change when the list changes. The investigation agent can call only the searches in that list, and only for the services on the case.
 
 ## Choose the list
 

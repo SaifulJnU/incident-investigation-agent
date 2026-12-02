@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     Uuid,
@@ -116,6 +117,7 @@ class EvidenceItem(Base):
     summary: Mapped[str] = mapped_column(Text())
     source: Mapped[str] = mapped_column(String(200), default="operator")
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class IncidentService(Base):
@@ -181,6 +183,67 @@ class InvestigationRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Hypothesis(Base):
+    """One possible cause. Status stays hypothesis. It never becomes a confirmed cause."""
+
+    __tablename__ = "hypotheses"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('leading', 'alternative')",
+            name="ck_hypothesis_role",
+        ),
+        CheckConstraint(
+            "confidence IN ('low', 'medium', 'high')",
+            name="ck_hypothesis_confidence",
+        ),
+        CheckConstraint(
+            "status = 'hypothesis'",
+            name="ck_hypothesis_status",
+        ),
+        Index("ix_hypotheses_run_id", "run_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("incidents.id", ondelete="CASCADE"),
+        index=True,
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("investigation_runs.id", ondelete="CASCADE"),
+    )
+    role: Mapped[str] = mapped_column(String(16))
+    body: Mapped[str] = mapped_column("text", Text())
+    confidence: Mapped[str] = mapped_column(String(8))
+    status: Mapped[str] = mapped_column(String(16), default="hypothesis")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    links: Mapped[list["HypothesisEvidence"]] = relationship(
+        back_populates="hypothesis",
+        cascade="all, delete-orphan",
+        order_by="HypothesisEvidence.position",
+    )
+
+
+class HypothesisEvidence(Base):
+    """The evidence row a hypothesis cites, in the order it was cited."""
+
+    __tablename__ = "hypothesis_evidence"
+
+    hypothesis_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("hypotheses.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    evidence_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("evidence.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    hypothesis: Mapped[Hypothesis] = relationship(back_populates="links")
 
 
 class WorkerBeat(Base):

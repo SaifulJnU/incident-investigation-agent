@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from strands import tool
 
@@ -13,7 +13,7 @@ from incident_investigation_agent.infrastructure.connectors.mapping import (
     mapped_target,
     require_service,
 )
-from incident_investigation_agent.infrastructure.connectors.window import during, epoch_ms, search_span
+from incident_investigation_agent.infrastructure.connectors.window import during, epoch_ms, search_span, stamp
 from incident_investigation_agent.infrastructure.redact import configured_secrets, redact
 
 _GROUP = re.compile(r"^[\w./-]{1,512}$")
@@ -98,7 +98,11 @@ def search_cloudwatch_logs(
     lines = []
     for event in events[:capped]:
         message = str(event.get("message", "")).strip().replace("\n", " ")
-        lines.append(f"{group}: {message[:500]}")
+        when = event.get("timestamp")
+        prefix = ""
+        if isinstance(when, (int, float)) and not isinstance(when, bool) and when > 0:
+            prefix = stamp(datetime.fromtimestamp(when / 1000, timezone.utc)) + " "
+        lines.append(f"{group}: {prefix}{message[:500]}")
     return "\n".join(lines)
 
 

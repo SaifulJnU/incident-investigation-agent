@@ -9,6 +9,8 @@ from incident_investigation_agent.core.config import Settings
 from incident_investigation_agent.db.models import (
     Base,
     EvidenceItem,
+    Hypothesis,
+    HypothesisEvidence,
     Incident,
     InvestigationRun,
     StatusChange,
@@ -83,6 +85,75 @@ def test_execute_stores_the_note_and_reopens_the_case():
         ("open", "investigating", "worker"),
         ("investigating", "open", "worker"),
     ]
+
+
+def test_execute_stores_a_hypothesis_beside_the_evidence_it_cites():
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    with factory() as session:
+        incident = open_incident(
+            session,
+            title="Checkout errors",
+            summary="500s after the deploy.",
+            service="checkout-api",
+            severity="sev2",
+            started_at=datetime(2026, 9, 22, 14, 0, tzinfo=timezone.utc),
+        )
+        run = queue_run(session, incident, provider="ollama", model_name="llama3.1")
+        run_id = run.id
+        incident_id = incident.id
+        session.commit()
+
+    def investigate(_settings, store, _prompt, _service, _related=()):
+        log = store.add(
+            "log",
+            "2026-09-22T14:02:40Z checkout-api ERROR vault connection timed out",
+            "search_logs",
+        )
+        change = store.add(
+            "change",
+            "acme/payments-api abc1234 2026-09-22T14:02:11Z set pool size to 4",
+            "list_recent_commits",
+        )
+        return (
+            "Impact: checkout returns 500.\n"
+            f"Leading cause: the pool change matches the vault timeout. Evidence id: {log.id} {change.id}\n"
+            "Alternative: the database host is down.\n"
+            "Confidence: high\n"
+        )
+
+    execute(factory, _settings(), run_id, investigate)
+
+    with factory() as session:
+        leading = session.scalars(select(Hypothesis).where(Hypothesis.role == "leading")).one()
+        alternative = session.scalars(select(Hypothesis).where(Hypothesis.role == "alternative")).one()
+        links = session.scalars(
+            select(HypothesisEvidence)
+            .where(HypothesisEvidence.hypothesis_id == leading.id)
+            .order_by(HypothesisEvidence.position)
+        ).all()
+        evidence = {item.source: item for item in session.scalars(select(EvidenceItem)).all()}
+    assert leading.status == "hypothesis"
+    assert leading.confidence == "high"
+    assert leading.incident_id == incident_id
+    assert leading.run_id == run_id
+    assert "root cause" not in leading.body.lower()
+    assert [link.evidence_id for link in links] == [
+        evidence["search_logs"].id,
+        evidence["list_recent_commits"].id,
+    ]
+    assert evidence["search_logs"].observed_at is not None
+    observed = evidence["search_logs"].observed_at
+    if observed.tzinfo is None:
+        observed = observed.replace(tzinfo=timezone.utc)
+    assert observed == datetime(2026, 9, 22, 14, 2, 40, tzinfo=timezone.utc)
+    assert alternative.confidence == "low"
+    assert alternative.body.startswith("The evidence for this alternative is missing.")
 
 
 def test_execute_records_a_failure():

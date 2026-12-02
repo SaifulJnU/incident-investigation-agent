@@ -11,13 +11,15 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from incident_investigation_agent.db.models import (
     EvidenceItem,
+    Hypothesis,
+    HypothesisEvidence,
     Incident,
     IncidentService,
     InvestigationRun,
     StatusChange,
     utcnow,
 )
-from incident_investigation_agent.domain.evidence import Evidence
+from incident_investigation_agent.domain.evidence import Evidence, earliest_observed
 
 
 ACTIVE_RUN = ("queued", "running")
@@ -71,12 +73,14 @@ class DbCaseStore:
 
     def add(self, kind: str, summary: str, source: str) -> Evidence:
         with self.factory() as session:
+            text = summary.strip()
             item = EvidenceItem(
                 incident_id=self.incident_id,
                 kind=kind.strip().lower(),
-                summary=summary.strip(),
+                summary=text,
                 source=(source or "operator").strip(),
                 recorded_at=utcnow(),
+                observed_at=earliest_observed(text),
             )
             session.add(item)
             session.commit()
@@ -150,6 +154,74 @@ def incident_counts(session: Session, services: frozenset[str] | None = None) ->
 
 def get_incident(session: Session, incident_id: uuid.UUID) -> Incident | None:
     return session.get(Incident, incident_id)
+
+
+def hypotheses_for(session: Session, incident_id: uuid.UUID) -> list[Hypothesis]:
+    rows = list(
+        session.scalars(
+            select(Hypothesis)
+            .where(Hypothesis.incident_id == incident_id)
+            .options(selectinload(Hypothesis.links))
+            .order_by(Hypothesis.created_at, Hypothesis.id)
+        ).all()
+    )
+    rows.sort(key=lambda row: (0 if row.role == "leading" else 1, row.created_at, str(row.id)))
+    return rows
+
+
+def save_hypotheses(session: Session, incident_id, run_id, drafts) -> None:
+    """Write hypothesis rows. An evidence id that is not on this case is dropped."""
+    valid = set(
+        session.scalars(select(EvidenceItem.id).where(EvidenceItem.incident_id == incident_id)).all()
+    )
+    for draft in drafts:
+        role = draft.role if draft.role in {"leading", "alternative"} else "leading"
+        confidence = draft.confidence if draft.confidence in {"low", "medium", "high"} else "low"
+        body = (draft.text or "").strip()
+        if not body:
+            body = (
+                "The evidence for this alternative is missing."
+                if role == "alternative"
+                else "The evidence for this cause is missing."
+            )
+        row = Hypothesis(
+            incident_id=incident_id,
+            run_id=run_id,
+            role=role,
+            body=body,
+            confidence=confidence,
+            status="hypothesis",
+            created_at=utcnow(),
+        )
+        session.add(row)
+        session.flush()
+        seen: set[uuid.UUID] = set()
+        position = 0
+        for raw in draft.evidence_ids:
+            try:
+                evidence_id = uuid.UUID(str(raw))
+            except ValueError:
+                continue
+            if evidence_id not in valid or evidence_id in seen:
+                continue
+            seen.add(evidence_id)
+            session.add(
+                HypothesisEvidence(
+                    hypothesis_id=row.id,
+                    evidence_id=evidence_id,
+                    position=position,
+                )
+            )
+            position += 1
+        if position == 0:
+            row.confidence = "low"
+            if not body.startswith("The evidence for this"):
+                missing = (
+                    "The evidence for this alternative is missing."
+                    if role == "alternative"
+                    else "The evidence for this cause is missing."
+                )
+                row.body = missing
 
 
 def evidence_for(session: Session, incident_id: uuid.UUID) -> list[EvidenceItem]:
@@ -344,6 +416,7 @@ def add_evidence(
         summary=summary,
         source=source,
         recorded_at=utcnow(),
+        observed_at=earliest_observed(summary),
     )
     session.add(item)
     session.flush()
@@ -376,9 +449,13 @@ def queue_run(
 def _evidence(item: EvidenceItem) -> Evidence:
     recorded = item.recorded_at
     stamp = recorded.isoformat() if isinstance(recorded, datetime) else str(recorded)
+    observed = item.observed_at
+    observed_stamp = observed.isoformat() if isinstance(observed, datetime) else ""
     return Evidence(
         kind=item.kind,
         summary=item.summary,
         source=item.source,
         recorded_at=stamp,
+        id=str(item.id),
+        observed_at=observed_stamp,
     )

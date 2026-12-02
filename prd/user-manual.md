@@ -152,7 +152,7 @@ To keep a local model in production, leave `MODEL_PROVIDER=ollama` and point `OL
 | Use the checkout sample | No | Fills the form in the browser |
 | Open case | No | Creates the case and stores the engineer's name |
 | Add a note | No | Stores a fact on the case |
-| Investigate | Yes, on the worker | Queues a run. The worker searches, stores the lines, and one model call writes the note. Tokens in that note are replaced. A note that says this run changed the service keeps the other lines and records that it did not |
+| Investigate | Yes, on the worker | Queues a run. The agent searches with read-only tools, can search again, and writes the note. Tokens in that note are replaced. A note that says this run changed the service keeps the other lines and records that it did not |
 | Mark mitigated | No | Records who stopped the immediate harm |
 | Mark resolved | No | Records who closed the case and blocks another investigation |
 

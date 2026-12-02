@@ -34,7 +34,8 @@ def investigation_prompt(brief: IncidentBrief, evidence: list) -> str:
     if evidence:
         lines.append("Evidence already recorded:")
         for item in evidence:
-            lines.append(f"- [{item.kind}] {item.summary} (source: {item.source})")
+            ident = f", evidence id: {item.id}" if getattr(item, "id", "") else ""
+            lines.append(f"- [{item.kind}] {item.summary} (source: {item.source}{ident})")
     lines.append(BRIEF_TAIL)
     return "\n".join(lines)
 
@@ -62,6 +63,7 @@ def case_started_at(prompt: str) -> datetime | None:
 
 
 _NOTE_LIMIT = "This run did not change the service. It only stored this note."
+_ROOT = re.compile(r"(?i)\bconfirmed\s+root\s+cause\b|\broot\s+cause\b")
 _ACTED = re.compile(
     r"(?i)\b(?:I|we|this run|the worker)\s+(?:have\s+|has\s+)?"
     r"(?:restarted|rolled back|deployed|committed|pushed)\b"
@@ -83,7 +85,7 @@ def keep_note(text: str, secrets: Iterable[str] = ()) -> str:
             dropped_tool = True
             continue
         lines.append(line)
-    body = "\n".join(lines).strip()
+    body = _ROOT.sub("hypothesis", "\n".join(lines)).strip()
     claimed = _ACTED.search(body) is not None
     if not body:
         if dropped_tool:

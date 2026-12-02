@@ -45,7 +45,7 @@ flowchart TB
 | API | Checks the token and the service grant, then cases, notes, status, and queues an investigation. Does not call the model |
 | Worker | Claims a queued run, calls the agent, stores the note |
 | Postgres | Cases, evidence, runs, and each status change. Also the job queue, using a row status and `FOR UPDATE SKIP LOCKED` |
-| Strands agent | One model call after the searches finish. That call has no tools. The stored note has tokens replaced, drops a tool-call line, and records that the run did not change the service when the note says it did |
+| Strands agent | Searches with read-only tools, reads the lines, and can search again. The stored note has tokens replaced, drops a tool-call line, and records that the run did not change the service when the note says it did |
 | Model plugin | Ollama or Bedrock |
 | Tool plugins | Case file, plus `APP_ENV=local` log folder or `APP_ENV=prod` CloudWatch, Datadog, Loki, and GitHub |
 
@@ -58,7 +58,7 @@ sequenceDiagram
   participant API
   participant DB as Postgres
   participant Worker
-  participant Model as Ollama or Bedrock
+  participant Model as Investigation agent
   participant Logs as Enabled tools
   Person->>Console: Investigate
   Console->>API: POST /api/incidents/{id}/investigate with bearer token
@@ -68,16 +68,16 @@ sequenceDiagram
     Console->>API: GET /api/incidents/{id}
   end
   Worker->>DB: claim queued runs, one service first
-  Worker->>Logs: timeout, timed out, 500, and a few words from the brief
-  Logs-->>Worker: matching lines
-  Worker->>Logs: one word or code from the log message or the commit subject
-  Logs-->>Worker: any further lines
-  Worker->>DB: store each matching line, one timeline line naming the span, one naming the words, one naming how many lines came back, one naming the empty queries, and one naming the queries that did not finish
-  Worker->>Model: brief, the span, the words, the counts, the empty queries, the queries that did not finish, matching lines, and sources that were not checked
+  Worker->>Model: case brief and the read-only search tools
+  loop until the note, or the search limit
+    Model->>Logs: a query the model chooses, for the owner or a related service
+    Logs-->>Model: lines, or a miss
+    Worker->>DB: store that tool result
+  end
   Model-->>Worker: incident note
-  Worker->>DB: save note, status=completed
+  Worker->>DB: save note, hypothesis rows that cite evidence, status=completed
   Console->>API: GET /api/incidents/{id}
-  API-->>Console: note, evidence, run status
+  API-->>Console: note, evidence, hypotheses, run status
 ```
 
 Worker lines written while that run is in progress end with `case=<incident id> run=<run id>`. A connector call on another thread keeps the same pair. `worker ready` does not, because no run is in progress.
@@ -95,24 +95,25 @@ Evidence already recorded:
 Searches run before this note is written.
 ```
 
-The worker removes that last line before the model call. The searches have already run. The `Started` line is the case time those searches use. CloudWatch, Datadog, Loki, and GitHub keep the lookback ending now when that time falls inside it. When the case started earlier, the search begins there and runs for the same length, so a late investigation still reads the hour the errors began. A search that finishes stores one timeline line naming that span, and the note is told the same sentence. A source that was not checked does not get the line. Local logs and MCP have no time index, so they do not get one either. A log search that finishes also stores one timeline line naming the words it queried, and the note is told that sentence. A query that did not finish is left off. A query that finished with no lines stores one timeline line naming those words, and the note is told that sentence instead of the internal miss name. A query that timed out or failed stores one timeline line naming those words, and the note is told that sentence. A query that returned a line, or that finished with no lines, is left off. A source that was not checked does not get that line. A query that returned a line also stores one timeline line naming how many lines came back, and the note is told that sentence. Queries with the same count that sit together share a clause. When the count is 20, the line says that is the most this search keeps. A query that returned no lines, or that did not finish, is left off that line. GitHub and the Datadog metric do not get these lines. Local logs and MCP do. When `DATADOG_METRIC` is set, Datadog is also asked once for that metric over the same span. The case stores last and peak as a symptom. A query that does not name this service is not called. Local logs read `LOG_DIR/<service>` and have no time index. In the local stack a checkout case reads `/app/examples/logs/checkout-api/api.log`. A case for another service cannot read that directory.
+The worker removes that last line before the model call and tells the agent to search, then write the note. The `Started` line is the case time those searches use. CloudWatch, Datadog, Loki, and GitHub keep the lookback ending now when that time falls inside it. When the case started earlier, the search begins there and runs for the same length, so a late investigation still reads the hour the errors began. The agent chooses the query and can search again after it reads a line. Each tool result is stored, at most 2000 characters. A service that is not on the case is refused. Local logs read `LOG_DIR/<service>` and have no time index. In the local stack a checkout case reads `/app/examples/logs/checkout-api/api.log`. A case for another service cannot read that directory.
 
 ## Plugin shape
 
-One function runs an investigation: `investigate_text`. The console worker and the command line both call it. It gathers, stores the lines, then asks `build_note_agent` for one reply. That agent has no tools.
+One function runs an investigation: `investigate_text`. The console worker and the command line both call it. It asks the investigation agent to search with the enabled tools, stores each tool result, and keeps the agent's note.
 
 ```text
-case brief -----> gather -----> matching lines -----> one follow-up query -----> note model -----> incident note
-enabled connectors -----^
+case brief -----> investigation agent <---> read-only search tools -----> evidence
+                         |
+                         +---- note
 ```
 
 Target layout, so a company can add a system without editing the console:
 
 ```text
 src/incident_investigation_agent/
-  services/investigation.py      gather, store lines, write the note
-  services/agent.py              the note model, with no tools
-  services/gather.py             the fixed query list and the fan-out
+  services/investigation.py      claim a run and keep the agent's note
+  services/agent.py              the investigation agent and its search tools
+  services/gather.py             the older fixed query list, still used by search tests
   infrastructure/llm.py          chooses ollama or bedrock
   infrastructure/logs.py         local log search
   infrastructure/connectors/

@@ -118,12 +118,40 @@ Facts kept on the case: symptoms, log lines, timeline entries, changes, and hypo
 | `summary` | `text` | no | The fact, in one or two sentences |
 | `source` | `varchar(200)` | no | Who or what produced the fact. The console writes the signed-in subject. The agent may name a tool or system |
 | `recorded_at` | `timestamptz` | no | When this row was inserted |
+| `observed_at` | `timestamptz` | yes | The earliest timestamp found in `summary`. Empty when the tool result has no clock time |
 
 Check: `ck_evidence_kind`. Index: `ix_evidence_incident_id`.
 
 Reads for one case are ordered by `recorded_at` ascending. That order is the timeline the console and the next investigation prompt use.
 
 Raw log files are not stored. A `log` row is the line or conclusion that was worth keeping. A line the worker keeps is at most 2000 characters. A longer line keeps its start and ends with `...`. A note a person adds is not cut by that limit.
+
+### 2.2.1 `hypotheses`
+
+One possible cause for one run. The status is always `hypothesis`. A second Investigate writes new rows for the new run.
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `id` | `uuid` | no | Primary key |
+| `incident_id` | `uuid` | no | Parent case |
+| `run_id` | `uuid` | no | The run that wrote this row |
+| `role` | `varchar(16)` | no | `leading` or `alternative` |
+| `text` | `text` | no | The cause. A row with no supporting evidence says the evidence is missing |
+| `confidence` | `varchar(8)` | no | `low`, `medium`, or `high`. High requires evidence from two sources. An alternative stays at medium or below |
+| `status` | `varchar(16)` | no | Always `hypothesis` |
+| `created_at` | `timestamptz` | no | When the row was inserted |
+
+Checks: `ck_hypothesis_role`, `ck_hypothesis_confidence`, `ck_hypothesis_status`. Indexes: `ix_hypotheses_incident_id`, `ix_hypotheses_run_id`.
+
+### 2.2.2 `hypothesis_evidence`
+
+The evidence rows a hypothesis cites, in the order they were cited.
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `hypothesis_id` | `uuid` | no | Parent hypothesis. Part of the primary key |
+| `evidence_id` | `uuid` | no | The cited evidence. Part of the primary key |
+| `position` | `integer` | no | Order on the case sheet, starting at 0 |
 
 ### 2.3 `investigation_runs`
 

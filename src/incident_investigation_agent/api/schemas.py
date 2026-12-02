@@ -72,6 +72,20 @@ class EvidenceOut(BaseModel):
     summary: str
     source: str
     recorded_at: datetime
+    observed_at: datetime | None = None
+
+
+class HypothesisOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    run_id: UUID
+    role: Literal["leading", "alternative"]
+    text: str
+    confidence: Literal["low", "medium", "high"]
+    status: Literal["hypothesis"]
+    evidence_ids: list[UUID]
+    created_at: datetime
 
 
 class RunOut(BaseModel):
@@ -132,5 +146,6 @@ class IncidentPage(BaseModel):
 
 class IncidentDetail(IncidentOut):
     evidence: list[EvidenceOut]
+    hypotheses: list[HypothesisOut] = Field(default_factory=list)
     runs: list[RunOut]
     status_changes: list[StatusChangeOut]

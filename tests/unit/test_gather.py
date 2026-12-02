@@ -704,55 +704,36 @@ def test_the_note_is_told_which_span_was_searched():
     assert note.index("Matching lines:") < note.index("vault timeout")
 
 
-def test_investigate_text_stores_the_span_before_the_note(monkeypatch, tmp_path):
+def test_investigate_text_keeps_the_agent_note(monkeypatch, tmp_path):
     from incident_investigation_agent.infrastructure.file_case import CaseStore
     from incident_investigation_agent.services.investigation import investigate_text
 
-    def fake_gather(_settings, _service, _hint, _started, related=()):
-        return SearchBatch(
-            "",
-            (Finding("log", "api.log:1: ERROR vault timeout", "api.log"),),
-            spans=(
-                Finding("timeline", "CloudWatch searched the last 60 minutes.", "search_cloudwatch"),
-                Finding(
-                    "timeline",
-                    "CloudWatch searched timeout, timed out, and 500, then 503.",
-                    "search_cloudwatch",
-                ),
-            ),
-        )
+    seen = {}
 
-    def fake_agent(_settings):
-        def run(note):
-            assert "What was searched:" in note
-            assert "CloudWatch searched the last 60 minutes." in note
-            assert "CloudWatch searched timeout, timed out, and 500, then 503." in note
-            return "Impact: checkout is failing."
+    def fake_case(_settings, _store, prompt, service, related=(), started_at=None):
+        seen["prompt"] = prompt
+        seen["service"] = service
+        seen["related"] = related
+        seen["started"] = started_at
+        return "Impact: checkout is failing."
 
-        return run
-
-    monkeypatch.setattr("incident_investigation_agent.services.investigation.gather", fake_gather)
     monkeypatch.setattr(
-        "incident_investigation_agent.services.investigation.build_note_agent",
-        fake_agent,
+        "incident_investigation_agent.services.investigation.investigate_case",
+        fake_case,
     )
-    monkeypatch.setattr(
-        "incident_investigation_agent.services.investigation.message_text",
-        lambda value: value,
-    )
-    store = CaseStore(tmp_path)
     report = investigate_text(
         _settings(tmp_path, ("cloudwatch",)),
-        store,
-        "Started: 2026-09-22T14:02:00+00:00\n",
+        CaseStore(tmp_path),
+        "Started: 2026-09-22T14:02:00+00:00\nSearches run before this note is written.",
         "checkout-api",
+        ("payments-api",),
     )
     assert report == "Impact: checkout is failing."
-    assert [item.summary for item in store.list()] == [
-        "CloudWatch searched the last 60 minutes.",
-        "CloudWatch searched timeout, timed out, and 500, then 503.",
-        "api.log:1: ERROR vault timeout",
-    ]
+    assert "Searches run before this note is written." not in seen["prompt"]
+    assert "Search the services on this case" in seen["prompt"]
+    assert seen["service"] == "checkout-api"
+    assert seen["related"] == ("payments-api",)
+    assert seen["started"] is not None
 
 
 def test_a_related_service_is_searched_with_the_symptom_queries(tmp_path):

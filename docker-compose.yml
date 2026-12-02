@@ -58,7 +58,8 @@ services:
       LOG_DIR: /app/examples/logs
       # Local compose reads CloudWatch on Floci. Production sets APP_ENV=prod and clears AWS_ENDPOINT_URL.
       APP_ENV: local
-      CONNECTORS: cloudwatch
+      # Two log sources locally, so the agent can compare CloudWatch with the sample files.
+      CONNECTORS: cloudwatch,local_logs
       LOG_LEVEL: INFO
       # Local sign-in only. Production sets AUTH_MODE=oidc and does not set DEV_AUTH_SECRET.
       AUTH_MODE: dev

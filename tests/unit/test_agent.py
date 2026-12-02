@@ -1,0 +1,122 @@
+from pathlib import Path
+
+from incident_investigation_agent.core.config import Settings
+from incident_investigation_agent.infrastructure.file_case import CaseStore
+from incident_investigation_agent.services.agent import (
+    NUDGE,
+    SearchBudget,
+    agent_prompt,
+    investigate_case,
+    search_tools,
+    source_lines,
+    uncovered,
+)
+
+
+def test_the_prompt_names_the_services_and_the_sources():
+    text = agent_prompt(
+        ("checkout-api", "payments-api"),
+        (
+            "- search_cloudwatch: CloudWatch, logs.",
+            "- list_recent_commits: GitHub, recent changes.",
+        ),
+    )
+    assert "checkout-api, payments-api" in text
+    assert "search_cloudwatch" in text
+    assert "list_recent_commits" in text
+    assert "every log source" in text
+    assert "You can only read." in text
+    assert "evidence id" in text
+
+
+def test_each_connector_is_listed_as_its_own_source(tmp_path):
+    settings = _settings(tmp_path, connectors=("local_logs", "cloudwatch"))
+    lines = source_lines(settings)
+    assert any(line.startswith("- search_logs: Local logs, logs.") for line in lines)
+    assert any(line.startswith("- search_cloudwatch: CloudWatch, logs.") for line in lines)
+    assert "another log source" in " ".join(lines)
+
+
+def test_a_skipped_source_and_service_are_sent_back(tmp_path):
+    settings = _settings(tmp_path, connectors=("local_logs", "cloudwatch"))
+    store = CaseStore(tmp_path / "case")
+    store.add("log", "CloudWatch checkout-api: no events.", "search_cloudwatch")
+    gap = uncovered(store, ("checkout-api", "payments-api"), settings)
+    assert gap is not None
+    assert "search_logs (Local logs)" in gap
+    assert "payments-api" in gap
+    assert "checkout-api" not in gap.split("You have not read ", 1)[1]
+
+
+def test_a_search_stores_the_line_and_refuses_another_service(tmp_path):
+    checkout = tmp_path / "checkout-api"
+    checkout.mkdir()
+    (checkout / "api.log").write_text("ERROR timeout vault\n", encoding="utf-8")
+    settings = _settings(tmp_path)
+    store = CaseStore(tmp_path / "case")
+    budget = SearchBudget(4)
+    tools = search_tools(settings, store, ("checkout-api", "payments-api"), None, budget)
+    search = tools[0]
+    refused = search(service="catalog-api", query="timeout")
+    assert "cannot search" in refused
+    assert store.list() == []
+    found = search(service="checkout-api", query="timeout")
+    assert "timeout" in found
+    assert found.startswith("Local logs checkout-api:")
+    assert store.list()[0].source == "search_logs"
+    assert f"Evidence id: {store.list()[0].id}" in found
+    assert budget.used == 1
+
+
+def test_the_search_budget_stops_the_next_call(tmp_path):
+    checkout = tmp_path / "checkout-api"
+    checkout.mkdir()
+    (checkout / "api.log").write_text("ERROR timeout\n", encoding="utf-8")
+    settings = _settings(tmp_path, max_connector_calls=1)
+    store = CaseStore(tmp_path / "case")
+    budget = SearchBudget(settings.max_connector_calls)
+    search = search_tools(settings, store, ("checkout-api",), None, budget)[0]
+    assert "timeout" in search(service="checkout-api", query="timeout")
+    stopped = search(service="checkout-api", query="vault")
+    assert "search limit" in stopped
+    assert any(item.summary == stopped for item in store.list())
+    assert budget.used == 1
+
+
+def test_a_note_without_a_search_is_asked_once_to_search(monkeypatch, tmp_path):
+    prompts = []
+
+    class FakeAgent:
+        def __call__(self, prompt):
+            prompts.append(prompt)
+            return "Impact: unknown."
+
+    monkeypatch.setattr(
+        "incident_investigation_agent.services.agent.Agent",
+        lambda **_kwargs: FakeAgent(),
+    )
+    note = investigate_case(
+        _settings(tmp_path),
+        CaseStore(tmp_path / "case"),
+        "Checkout is failing.",
+        "checkout-api",
+    )
+    assert note == "Impact: unknown."
+    assert prompts[1] == NUDGE
+
+
+def _settings(log_dir: Path, **overrides) -> Settings:
+    values = dict(
+        model_provider="ollama",
+        ollama_host="http://localhost:11434",
+        ollama_model="llama3.1",
+        bedrock_model_id="test-model",
+        aws_region="us-west-2",
+        log_dir=log_dir,
+        case_dir=log_dir,
+        database_url="sqlite+pysqlite://",
+        app_env="local",
+        connectors=("local_logs",),
+    )
+    values.update(overrides)
+    return Settings(**values)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 from strands import tool
@@ -14,7 +14,7 @@ from incident_investigation_agent.infrastructure.connectors.mapping import (
     require_label,
     require_service,
 )
-from incident_investigation_agent.infrastructure.connectors.window import during, epoch_ns, search_span
+from incident_investigation_agent.infrastructure.connectors.window import during, epoch_ns, search_span, stamp
 
 
 def tools_for(settings: Settings, service: str | None):
@@ -97,7 +97,7 @@ def _lines(body: object, label: str, service: str, needle: str, span: str, limit
                 if isinstance(value, list) and len(value) >= 2:
                     text = str(value[1]).strip().replace("\n", " ")
                     if text:
-                        lines.append(f"loki {label}={service}: {text[:500]}")
+                        lines.append(f"loki {label}={service}: {_loki_time(value[0])}{text[:500]}")
                 if len(lines) >= limit:
                     break
     if not lines:
@@ -106,6 +106,17 @@ def _lines(body: object, label: str, service: str, needle: str, span: str, limit
             f"during {span}."
         )
     return "\n".join(lines[:limit])
+
+
+def _loki_time(raw: object) -> str:
+    """Loki stores nanoseconds. A missing or tiny value adds no clock time to the line."""
+    try:
+        nanos = int(str(raw))
+    except (TypeError, ValueError):
+        return ""
+    if nanos < 1_000_000_000_000_000_000:
+        return ""
+    return stamp(datetime.fromtimestamp(nanos / 1_000_000_000, timezone.utc)) + " "
 
 
 def _limit(limit: int) -> int:

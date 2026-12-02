@@ -21,7 +21,8 @@ from incident_investigation_agent.repositories.cases import (
     running_run_count,
 )
 from incident_investigation_agent.services.heartbeat import worker_alive
-from incident_investigation_agent.services.agent import build_note_agent
+from incident_investigation_agent.services.agent import investigate_case
+from incident_investigation_agent.services.hypothesis import record_hypotheses
 from incident_investigation_agent.infrastructure.connectors.catalog import word_labels
 from incident_investigation_agent.services.gather import SearchBatch, gather
 from incident_investigation_agent.domain.evidence import EvidenceStore
@@ -31,7 +32,6 @@ from incident_investigation_agent.services.report import (
     case_started_at,
     investigation_prompt,
     keep_note,
-    message_text,
 )
 
 log = logging.getLogger("incident_investigation_agent.worker")
@@ -288,6 +288,7 @@ def execute(factory: sessionmaker[Session], settings: Settings, run_id, investig
         )
         try:
             report = runner(settings, store, prompt, service_name, related)
+            record_hypotheses(factory, incident_id, run_id, report, store.list())
         except Exception as exc:
             safe = redact(str(exc), configured_secrets(settings))[:2000]
             detail = safe.splitlines()[0][:300] if safe else exc.__class__.__name__
@@ -320,17 +321,23 @@ def investigate_text(
     service: str | None,
     related: tuple[str, ...] = (),
 ) -> str:
-    """Search the enabled connectors, keep the lines, and write one note.
+    """Let the investigation agent search, then store its note.
 
     The console worker and the command line both use this. A ``Started`` line
-    in the brief is the case time. The model does not choose the searches and
-    does not call tools.
+    in the brief is the case time those searches use. The model chooses the
+    queries. The tools are read-only.
     """
-    batch = gather(settings, service, prompt, case_started_at(prompt), related=related)
-    _record_findings(store, batch.spans)
-    _record_findings(store, batch.findings)
-    note = _note_prompt(prompt, batch)
-    return keep_note(message_text(build_note_agent(settings)(note)), configured_secrets(settings))
+    brief = prompt.split(BRIEF_TAIL)[0].rstrip() if BRIEF_TAIL in prompt else prompt.rstrip()
+    ask = f"{brief}\n\nSearch the services on this case, read the lines, then write the note."
+    note = investigate_case(
+        settings,
+        store,
+        ask,
+        service,
+        related,
+        case_started_at(prompt),
+    )
+    return keep_note(note, configured_secrets(settings))
 
 
 def _record_findings(store, findings) -> None:

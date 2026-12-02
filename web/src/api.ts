@@ -30,6 +30,18 @@ export interface Evidence {
   summary: string;
   source: string;
   recorded_at: string;
+  observed_at: string | null;
+}
+
+export interface Hypothesis {
+  id: string;
+  run_id: string;
+  role: "leading" | "alternative";
+  text: string;
+  confidence: "low" | "medium" | "high";
+  status: "hypothesis";
+  evidence_ids: string[];
+  created_at: string;
 }
 
 export interface Run {
@@ -57,6 +69,7 @@ export interface StatusChange {
 
 export interface IncidentDetail extends Incident {
   evidence: Evidence[];
+  hypotheses: Hypothesis[];
   runs: Run[];
   status_changes: StatusChange[];
 }

@@ -36,9 +36,7 @@ These are worth keeping. Later work should sit on them.
 
 ### The console and the CLI now investigate the same way
 
-Both call `investigate_text`. That function runs `gather`, stores every matching line, then asks `build_note_agent` for one reply with no tools. The requirements, the system design, and the command line describe that path. The tool-calling prompt is gone.
-
-The first search is still that fixed list. The run then searches once more, using one word or code from the log message or the commit subject, and then writes the note.
+Both call `investigate_text`. That function asks the investigation agent to call the read-only search tools, stores each tool result, and keeps the agent's note. If the model writes a note before searching, the worker asks it once to search first.
 
 ### A timeout and a deploy write different errors
 
@@ -152,7 +150,7 @@ Each one is small enough to review, and each one is visible to a person using th
 21. Done. A log search that times out or fails stores one timeline line naming those queries. It reads "CloudWatch did not finish 500, then 503." when the follow-up did not finish either. A query that returned a line, or that finished with no lines, is left off. A source that was not checked does not get this line. GitHub and the Datadog metric do not. Local logs and MCP do. The note is told that sentence, and it is still told the error. The follow-up search does not read it.
 22. Done. A log search that returns a line stores one timeline line naming how many lines came back. It reads "CloudWatch returned 1 line for timeout and 500, then 20 lines for 503, which is the most this search keeps." Queries with the same count that sit together share a clause. A query that returned no lines, or that timed out or failed, is left off. Twenty is the most one search is asked to return. GitHub and the Datadog metric do not get this line. A source that was not checked does not. Local logs and MCP do. The note is told that sentence and is told to quote the count for that query. The follow-up search does not read it.
 23. Done. A claim of several runs takes the oldest waiting run of each service before a second run from a service already in that batch. Four older checkout runs no longer fill the batch while payments is waiting. A service alone still fills the spare slots. The rows are still locked with `FOR UPDATE SKIP LOCKED`.
-24. Done. The stored note has tokens and configured secrets replaced. A line that is a tool call is dropped. A note that says this run restarted, rolled back, deployed, committed, or pushed keeps the other lines and adds "This run did not change the service. It only stored this note." Advice to roll back stays as written. The model still has no tools, and there is no second model grading the note.
+24. Done. The stored note has tokens and configured secrets replaced. A line that is a tool call is dropped. A note that says this run restarted, rolled back, deployed, committed, or pushed keeps the other lines and adds "This run did not change the service. It only stored this note." Advice to roll back stays as written. The model can call the read-only search tools. It cannot change the service. There is no second model grading the note.
 25. Done. The waiting list is 128 runs per owning service and 1000 for the company. Workers stay at `WORKER_BATCH` claims and stop at `MAX_RUNNING_RUNS`. A committed insert notifies `investigation_queued`. A claimed row stores `worker_name`, and a dead worker's runs are failed when that heartbeat is gone. A case may name up to four granted related services. Those get the symptom queries only, and a run stops at `MAX_CONNECTOR_CALLS`.
 
 Leave Slack and PagerDuty intake until a case opened by hand is something an on-call engineer trusts. Intake onto a weak search just creates more cases.
