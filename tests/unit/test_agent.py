@@ -27,6 +27,7 @@ def test_the_prompt_names_the_services_and_the_sources():
     assert "every log source" in text
     assert "You can only read." in text
     assert "evidence id" in text
+    assert "computed gap" in text
 
 
 def test_each_connector_is_listed_as_its_own_source(tmp_path):

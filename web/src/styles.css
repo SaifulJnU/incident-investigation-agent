@@ -882,6 +882,10 @@ button:disabled {
   background: var(--paper);
 }
 
+.hypotheses .timeline {
+  margin-top: 0.8rem;
+}
+
 .note-form {
   margin-top: 1.35rem;
   padding-top: 1.15rem;

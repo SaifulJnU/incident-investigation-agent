@@ -88,6 +88,16 @@ class HypothesisOut(BaseModel):
     created_at: datetime
 
 
+class TimelineOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    kind: Literal["change", "error", "other"]
+    summary: str
+    observed_at: datetime
+    evidence_id: UUID | None = None
+
+
 class RunOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -147,5 +157,7 @@ class IncidentPage(BaseModel):
 class IncidentDetail(IncidentOut):
     evidence: list[EvidenceOut]
     hypotheses: list[HypothesisOut] = Field(default_factory=list)
+    timeline: list[TimelineOut] = Field(default_factory=list)
+    gap: str | None = None
     runs: list[RunOut]
     status_changes: list[StatusChangeOut]

@@ -207,6 +207,8 @@ def test_open_case_add_note_and_queue(client):
     assert noted.json()["evidence"][0]["source"] == "On-call engineer (oncall)"
     assert noted.json()["evidence"][0]["observed_at"] is None
     assert noted.json()["hypotheses"] == []
+    assert noted.json()["timeline"] == []
+    assert noted.json()["gap"] is None
 
     records: list[logging.LogRecord] = []
 

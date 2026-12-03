@@ -14,6 +14,7 @@ from incident_investigation_agent.db.models import (
     Hypothesis,
     HypothesisEvidence,
     Incident,
+    TimelineEvent,
     IncidentService,
     InvestigationRun,
     StatusChange,
@@ -167,6 +168,59 @@ def hypotheses_for(session: Session, incident_id: uuid.UUID) -> list[Hypothesis]
     )
     rows.sort(key=lambda row: (0 if row.role == "leading" else 1, row.created_at, str(row.id)))
     return rows
+
+
+def timeline_for(session: Session, incident_id: uuid.UUID) -> list[TimelineEvent]:
+    return list(
+        session.scalars(
+            select(TimelineEvent)
+            .where(TimelineEvent.incident_id == incident_id)
+            .order_by(TimelineEvent.position, TimelineEvent.observed_at, TimelineEvent.id)
+        ).all()
+    )
+
+
+def save_timeline(session: Session, incident_id, run_id, events, sentence: str | None) -> None:
+    """Write the clock. An evidence id that is not on this case is left empty."""
+    valid = set(
+        session.scalars(select(EvidenceItem.id).where(EvidenceItem.incident_id == incident_id)).all()
+    )
+    for position, event in enumerate(events):
+        evidence_id = _evidence_id(event.evidence_id, valid)
+        session.add(
+            TimelineEvent(
+                incident_id=incident_id,
+                run_id=run_id,
+                evidence_id=evidence_id,
+                observed_at=event.observed_at,
+                kind=event.kind if event.kind in {"change", "error", "other"} else "other",
+                summary=event.summary[:2000],
+                position=position,
+            )
+        )
+    if sentence:
+        moment = events[-1].observed_at if events else utcnow()
+        session.add(
+            TimelineEvent(
+                incident_id=incident_id,
+                run_id=run_id,
+                evidence_id=None,
+                observed_at=moment,
+                kind="gap",
+                summary=sentence[:2000],
+                position=len(events),
+            )
+        )
+
+
+def _evidence_id(raw: str, valid: set[uuid.UUID]) -> uuid.UUID | None:
+    try:
+        evidence_id = uuid.UUID(str(raw))
+    except ValueError:
+        return None
+    if evidence_id not in valid:
+        return None
+    return evidence_id
 
 
 def save_hypotheses(session: Session, incident_id, run_id, drafts) -> None:

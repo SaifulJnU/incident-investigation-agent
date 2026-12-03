@@ -166,6 +166,13 @@ def _builtins() -> tuple[Connector, ...]:
                     span_attr="github_lookback_hours",
                     span_unit="hours",
                 ),
+                Search(
+                    "read_commit_diff",
+                    "change",
+                    "Commit diff failed",
+                    _word("github", "read_commit", timed=False),
+                    words=False,
+                ),
             ),
             _tools("github"),
         ),

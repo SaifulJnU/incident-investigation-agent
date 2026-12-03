@@ -286,6 +286,7 @@ export function IncidentSheet() {
           </ol>
         )}
       </section>
+      <Clock detail={detail} />
       <Hypotheses detail={detail} />
       <form onSubmit={onNote} className="intake note-form">
         <h2>Add a note</h2>
@@ -378,6 +379,30 @@ function caseClock(detail: IncidentDetail): ClockEntry[] {
     }
     return left.order - right.order;
   });
+}
+
+function Clock({ detail }: { detail: IncidentDetail }) {
+  const events = detail.timeline ?? [];
+  if (events.length === 0 && !detail.gap) {
+    return null;
+  }
+  return (
+    <section className="hypotheses">
+      <h2>Timeline</h2>
+      {detail.gap ? <p className="report">{readable(detail.gap)}</p> : null}
+      {events.length > 0 ? (
+        <ol className="timeline">
+          {events.map((event) => (
+            <li key={event.id}>
+              <span className="kind">{event.kind === "change" ? "Change" : event.kind === "error" ? "Error" : "Event"}</span>
+              <time dateTime={event.observed_at}>{formatWhen(event.observed_at)}</time>
+              <p className={event.kind === "error" ? "log-body" : undefined}>{event.summary}</p>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </section>
+  );
 }
 
 function Hypotheses({ detail }: { detail: IncidentDetail }) {

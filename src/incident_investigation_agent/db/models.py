@@ -185,6 +185,39 @@ class InvestigationRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class TimelineEvent(Base):
+    """One timestamp taken from a tool result, in UTC. The gap row is computed."""
+
+    __tablename__ = "timeline_events"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('change', 'error', 'other', 'gap')",
+            name="ck_timeline_kind",
+        ),
+        Index("ix_timeline_events_run_id", "run_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("incidents.id", ondelete="CASCADE"),
+        index=True,
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("investigation_runs.id", ondelete="CASCADE"),
+    )
+    evidence_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("evidence.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str] = mapped_column(String(16))
+    summary: Mapped[str] = mapped_column(Text())
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Hypothesis(Base):
     """One possible cause. Status stays hypothesis. It never becomes a confirmed cause."""
 

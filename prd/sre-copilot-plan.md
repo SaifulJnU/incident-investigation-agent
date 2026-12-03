@@ -8,16 +8,16 @@ The API stays Python and FastAPI. The case record stays the `investigation_runs`
 
 ## Score
 
-48 items from the spec. Each is done, partial, not started, or declined.
+Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 21 | The behavior is in this repository and is what a run does today |
-| Partial | 12 | A weaker version exists. The spec's version is still to build |
-| Not started | 12 | No implementation |
+| Done | 17 | The behavior is in this repository and is what a run does today |
+| Partial | 9 | A weaker version exists. The spec's version is still to build |
+| Not started | 10 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
 
-Done is 21 of 48. Partial work covers another 12. Phase A is in the product: a hypothesis cites evidence ids, and a cause with none stays low confidence. Timeline correlation, checkpoint, and evaluation are still open.
+Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline and one computed gap. Checkpoint and evaluation are still open.
 
 ## What is done
 
@@ -36,7 +36,8 @@ Done is 21 of 48. Partial work covers another 12. Phase A is in the product: a h
 | A person marks mitigated or resolved. The agent does not | status routes, console |
 | Production login is OIDC. Access is the services on the token, plus an admin role | `infrastructure/auth.py` |
 | Model plug: Ollama, Amazon Bedrock, and OpenRouter for this laptop | `infrastructure/llm.py` |
-| Connectors exist for CloudWatch, Datadog logs, one Datadog metric, Loki, GitHub commit subjects, local files, one HTTP search, and one MCP search | `infrastructure/connectors/` |
+| Connectors exist for CloudWatch, Datadog logs, one Datadog metric, Loki, GitHub commits, one capped commit diff, local files, one HTTP search, and one MCP search | `infrastructure/connectors/` |
+| Tool timestamps become UTC timeline events. The gap between a commit and the first error after it is computed, and a different gap is dropped from the note | `timeline_events`, `services/timeline.py` |
 | React console: sign-in, case list, case sheet, Investigate, evidence, status | `web/src` |
 | Local stack, migrations, tests on GitHub Actions, and Prometheus text at `/metrics` | Compose, Alembic, `.github/workflows/tests.yml` |
 
@@ -47,30 +48,27 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 | Spec item | What exists | What is missing |
 | --- | --- | --- |
 | Multi-step investigation | The model picks tools. One reminder covers a skipped source or service | No coded policy such as "metrics first, then logs, then deploys, then the diff". The model can still stop early |
-| GitHub | Commit sha, time, and subject for the service repository, inside the case window | No file diff, no pull request, no "this commit changed the pool size" |
+| GitHub | Commit sha, time, subject, and a capped diff for one commit. Local compose reads `examples/changes` when no token is set | No pull request |
 | Metrics | One Datadog query, only when `DATADOG_METRIC` is set. The tool can return last and peak | The agent is not required to start from latency and error rate. Local compose does not run Datadog |
-| Time | Searches use the case start and a lookback. Commit lines include a timestamp. Evidence `observed_at` is the earliest timestamp in the tool text. `recorded_at` stays the write time | No table of events on one clock, and no statement that the deploy preceded the errors by N minutes |
-| Service relationships | The case names related services the caller may read | No dependency map. `payments-api` has no sample log folder, so that search reports a missing directory |
+| Service relationships | The case names related services the caller may read. `payments-api` has a sample log | No dependency map. Do not infer one from service names |
 | Audit | Status changes record actor and time | Tool calls are not a queryable audit log. Schema design already says the model transcript is not stored |
 | Retries | CloudWatch client retries twice. A failed run stays failed. A new Investigate inserts a new row | No backoff with jitter per connector |
 | Rate limits | The queue returns 429 when it is full | Upstream Datadog, Loki, and GitHub limits are not handled |
 | Live investigation view | The case sheet polls and evidence appears while the run is in progress | No step list with tool name, arguments, status, and error |
-| The 02:15 scenario | The sample log contains the 500, the vault timeout, and the payments deploy | The same run does not also show a metric, a trace, and the commit diff |
+| The 02:15 scenario | The sample log, the payments log, the commit, the diff hunk, and the computed gap are in the local files and on the timeline | The same run does not also show a metric and a trace |
 
 ## What is not started
 
-1. Reading a commit diff, limited to files that can explain the symptom.
-2. Traces. No connector reads a trace id or joins a log line to a span.
-3. A timeline that places the deploy, the first error, and the latency jump on one UTC clock.
-4. Checkpoint and resume. Today a crash fails the run. Finished tool results are already in `evidence`, but the next run starts over and does not reuse them as a checkpoint.
-5. NATS JetStream as the durable handoff. Today a worker that is down at commit time never receives `NOTIFY`. The row waits until some worker polls.
-6. Schema validation of the report. Invalid model text is stored as a note, or the run fails when the note is empty. Hypothesis rows are validated. The note itself is still prose.
-7. An approval record for a suggested rollback. The product correctly refuses to perform one. It does not yet store "proposed, waiting for a person".
-8. An evaluation set of simulated incidents with a known cause, plus scores for cause, evidence, tool choice, finish rate, unsupported findings, duration, and cost.
-9. The four screens: overview, live steps, evidence explorer, and an exportable report. The case sheet now shows hypotheses beside cited evidence.
-10. OpenTelemetry spans for the investigation itself.
-11. Kubernetes.
-12. Cost per run.
+1. Traces. No connector reads a trace id or joins a log line to a span.
+2. Checkpoint and resume. Today a crash fails the run. Finished tool results are already in `evidence`, but the next run starts over and does not reuse them as a checkpoint.
+3. NATS JetStream as the durable handoff. Today a worker that is down at commit time never receives `NOTIFY`. The row waits until some worker polls.
+4. Schema validation of the report. Invalid model text is stored as a note, or the run fails when the note is empty. Hypothesis rows are validated. The note itself is still prose.
+5. An approval record for a suggested rollback. The product correctly refuses to perform one. It does not yet store "proposed, waiting for a person".
+6. An evaluation set of simulated incidents with a known cause, plus scores for cause, evidence, tool choice, finish rate, unsupported findings, duration, and cost.
+7. The four screens: overview, live steps, evidence explorer, and an exportable report. The case sheet now shows hypotheses and the timeline.
+8. OpenTelemetry spans for the investigation itself.
+9. Kubernetes.
+10. Cost per run.
 
 ## What this repository should not add next
 
@@ -131,6 +129,8 @@ The report stops being only a paragraph.
 Done when a reader can open one hypothesis and see the log line and the commit it cites, and the screen does not say "root cause".
 
 ### Phase B — Deploys, diffs, and one clock
+
+Done. A local incident can show the sample log, the commit, the diff hunk, and the computed gap.
 
 This is the 02:15 scenario's missing half.
 

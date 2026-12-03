@@ -17,6 +17,7 @@ from incident_investigation_agent.infrastructure.llm import build_model
 from incident_investigation_agent.infrastructure.redact import configured_secrets, redact
 from incident_investigation_agent.services.gather import FINDING_TEXT_LIMIT, LINE_CAP
 from incident_investigation_agent.services.report import message_text
+from incident_investigation_agent.services.timeline import events_from, gap_sentence
 
 NUDGE = (
     "You have not looked at a source yet. Call each listed source that answers a "
@@ -51,6 +52,8 @@ You can only read. You cannot restart, roll back, deploy, commit, or push.
 
 A tool result ends with an evidence id. Put that id on the Leading cause line and on the Alternative line when that result supports the sentence.
 Cite only an evidence id a tool returned. A cause with no evidence id has to say the evidence is missing.
+When a commit sha is listed, read that commit's diff and pass the sha as the query.
+When a computed gap sentence is given, quote that sentence. Do not write a different gap.
 Do not say the cause is confirmed.
 
 When you write the note, use at most eight short lines, in this order: Impact, Leading cause, Alternative, Confidence, Next checks, Safest mitigation.
@@ -157,6 +160,13 @@ def investigate_case(
     gap = uncovered(store, services, settings)
     if gap and budget.used < budget.limit:
         result = agent(gap)
+    sentence = gap_sentence(events_from(store.list()))
+    if sentence:
+        result = agent(
+            "The gap below is computed from the evidence timestamps. "
+            f"Quote it if you mention a gap: {sentence} "
+            "Do not state a different gap. Revise the note."
+        )
     return message_text(result)
 
 
@@ -209,7 +219,10 @@ def _search_tool(
         "    service: The owning service, or a related service named on this case.\n"
     )
     if search.repeats:
-        chosen.__doc__ += "    query: A short word, status code, or version.\n"
+        if search.label == "read_commit_diff":
+            chosen.__doc__ += "    query: The commit sha. Read-only.\n"
+        else:
+            chosen.__doc__ += "    query: A short word, status code, or version.\n"
     return tool(chosen)
 
 

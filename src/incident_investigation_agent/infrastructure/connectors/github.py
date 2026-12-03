@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
+from pathlib import Path
 from urllib.parse import urlencode
 
 from strands import tool
@@ -17,6 +18,10 @@ _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _API = re.compile(r"^https://[A-Za-z0-9.-]+(?::[0-9]+)?(?:/api/v3)?$")
 
 
+_SHA = re.compile(r"^[0-9a-fA-F]{7,40}$")
+_DIFF_CAP = 1600
+
+
 def tools_for(settings: Settings, service: str | None):
     @tool
     def list_recent_commits(limit: int = 10) -> str:
@@ -27,7 +32,16 @@ def tools_for(settings: Settings, service: str | None):
         """
         return list_commits(settings, service, limit)
 
-    return [list_recent_commits]
+    @tool
+    def read_commit_diff(sha: str) -> str:
+        """Read the changed lines of one commit. Read-only.
+
+        Args:
+            sha: The commit sha from the commit list
+        """
+        return read_commit(settings, service, sha)
+
+    return [list_recent_commits, read_commit_diff]
 
 
 def list_commits(
@@ -41,6 +55,8 @@ def list_commits(
     if scoped is None:
         return "No service is set on this case, so GitHub was not queried."
     if not settings.github_token:
+        if settings.app_env == "local":
+            return _local_commits(settings, scoped)
         return "GitHub is not configured. Set GITHUB_TOKEN."
     if not _API.fullmatch(settings.github_api_url):
         return "GITHUB_API_URL must be an https API host, such as https://api.github.com."
@@ -90,6 +106,112 @@ def list_commits(
     if not lines:
         return f"GitHub returned no commit text for {repo}."
     return "\n".join(lines)
+
+
+def read_commit(
+    settings: Settings,
+    service: str | None,
+    sha: str,
+    limit: int = 20,
+    started_at: datetime | None = None,
+) -> str:
+    """The changed lines of one commit, capped. Does not write to GitHub."""
+    del limit, started_at
+    scoped = require_service(service)
+    if scoped is None:
+        return "No service is set on this case, so the commit was not read."
+    commit = sha.strip()
+    if not _SHA.fullmatch(commit):
+        return "Commit sha must be 7 to 40 hex characters."
+    if not settings.github_token:
+        if settings.app_env == "local":
+            return _local_diff(settings, scoped, commit)
+        return "GitHub is not configured. Set GITHUB_TOKEN."
+    if not _API.fullmatch(settings.github_api_url):
+        return "GITHUB_API_URL must be an https API host, such as https://api.github.com."
+    repo = _repo(settings, scoped)
+    if repo is None:
+        return "GitHub has no repository for this service. Set GITHUB_ORG or GITHUB_REPOS."
+    url = f"{settings.github_api_url}/repos/{repo}/commits/{commit}"
+    headers = {
+        "Authorization": f"Bearer {settings.github_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    try:
+        body = request_json(url, headers=headers, timeout=settings.connector_timeout_seconds)
+    except ConnectorError as exc:
+        return f"GitHub commit read failed for {repo} {commit}: {exc}"
+    if not isinstance(body, dict):
+        return f"GitHub returned no commit text for {repo} {commit}."
+    detail = body.get("commit") if isinstance(body.get("commit"), dict) else {}
+    message = str(detail.get("message") or "").splitlines()[0][:200]
+    author = detail.get("author") if isinstance(detail.get("author"), dict) else {}
+    when = str(author.get("date") or "") if isinstance(author, dict) else ""
+    full = str(body.get("sha") or commit)[:7]
+    patches: list[tuple[str, str]] = []
+    files = body.get("files") if isinstance(body.get("files"), list) else []
+    for item in files:
+        if len(patches) >= 6:
+            break
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("filename") or "")[:200]
+        patch = str(item.get("patch") or "")
+        if not name or not patch:
+            continue
+        patches.append((name, patch[:400]))
+    text = _format_commit(repo, full, when, message, patches)
+    if not patches:
+        return _cap(f"{text}\nGitHub returned no patch for {full}.")
+    return text
+
+
+def _local_commits(settings: Settings, service: str) -> str:
+    path = _safe(settings, service, "commits.txt")
+    if path is None or not path.is_file():
+        return f"No local commits for {service}."
+    lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not lines:
+        return f"No local commits for {service}."
+    return "\n".join(lines[:20])
+
+
+def _local_diff(settings: Settings, service: str, sha: str) -> str:
+    path = _safe(settings, service, f"{sha}.diff")
+    if path is None or not path.is_file():
+        short = _safe(settings, service, f"{sha[:7]}.diff")
+        path = short if short is not None and short.is_file() else None
+    if path is None:
+        return f"No diff for {sha} on {service}."
+    return _cap(path.read_text(encoding="utf-8").strip())
+
+
+def _safe(settings: Settings, service: str, name: str) -> Path | None:
+    root = settings.change_dir.resolve()
+    path = (root / service / name).resolve()
+    if not path.is_relative_to(root):
+        return None
+    return path
+
+
+def _format_commit(
+    repo: str,
+    sha: str,
+    when: str,
+    message: str,
+    patches: list[tuple[str, str]],
+) -> str:
+    parts = [f"{repo} {sha} {when} {message}".strip()]
+    for name, patch in patches:
+        parts.append(f"{name}\n{patch}".strip())
+    return _cap("\n".join(parts))
+
+
+def _cap(text: str) -> str:
+    if len(text) <= _DIFF_CAP:
+        return text
+    return text[: _DIFF_CAP - 16].rstrip() + "\nDiff truncated."
 
 
 def _repo(settings: Settings, service: str) -> str | None:

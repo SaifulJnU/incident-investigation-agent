@@ -1,0 +1,7 @@
+local/payments-api abc1234 2026-09-22T14:02:00Z set the database pool size to 2
+diff --git a/src/pool.py b/src/pool.py
+--- a/src/pool.py
++++ b/src/pool.py
+@@ -3,3 +3,3 @@
+-pool_size = 10
++pool_size = 2

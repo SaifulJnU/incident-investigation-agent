@@ -32,6 +32,7 @@ from incident_investigation_agent.repositories.cases import (
     evidence_for,
     get_incident,
     hypotheses_for,
+    timeline_for,
     incident_counts,
     list_incidents,
     move_status,
@@ -250,6 +251,7 @@ def investigate(
 
 
 def _detail(session: Session, incident):
+    clock = timeline_for(session, incident.id)
     return {
         "id": incident.id,
         "title": incident.title,
@@ -304,6 +306,18 @@ def _detail(session: Session, incident):
             }
             for row in hypotheses_for(session, incident.id)
         ],
+        "timeline": [
+            {
+                "id": row.id,
+                "kind": row.kind,
+                "summary": row.summary,
+                "observed_at": row.observed_at,
+                "evidence_id": row.evidence_id,
+            }
+            for row in clock
+            if row.kind != "gap"
+        ],
+        "gap": next((row.summary for row in clock if row.kind == "gap"), None),
         "runs": [
             {
                 "id": run.id,

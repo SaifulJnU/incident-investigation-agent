@@ -55,6 +55,7 @@ def test_prod_enables_company_connectors():
         "query_datadog_metric",
         "search_loki",
         "list_recent_commits",
+        "read_commit_diff",
     ]
 
 

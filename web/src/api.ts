@@ -67,9 +67,19 @@ export interface StatusChange {
   changed_at: string;
 }
 
+export interface TimelineEvent {
+  id: string;
+  kind: "change" | "error" | "other";
+  summary: string;
+  observed_at: string;
+  evidence_id: string | null;
+}
+
 export interface IncidentDetail extends Incident {
   evidence: Evidence[];
   hypotheses: Hypothesis[];
+  timeline: TimelineEvent[];
+  gap: string | null;
   runs: Run[];
   status_changes: StatusChange[];
 }

@@ -23,6 +23,7 @@ from incident_investigation_agent.repositories.cases import (
 from incident_investigation_agent.services.heartbeat import worker_alive
 from incident_investigation_agent.services.agent import investigate_case
 from incident_investigation_agent.services.hypothesis import record_hypotheses
+from incident_investigation_agent.services.timeline import align_note, record_timeline
 from incident_investigation_agent.infrastructure.connectors.catalog import word_labels
 from incident_investigation_agent.services.gather import SearchBatch, gather
 from incident_investigation_agent.domain.evidence import EvidenceStore
@@ -288,6 +289,8 @@ def execute(factory: sessionmaker[Session], settings: Settings, run_id, investig
         )
         try:
             report = runner(settings, store, prompt, service_name, related)
+            sentence = record_timeline(factory, incident_id, run_id, store.list())
+            report = align_note(report, sentence)
             record_hypotheses(factory, incident_id, run_id, report, store.list())
         except Exception as exc:
             safe = redact(str(exc), configured_secrets(settings))[:2000]

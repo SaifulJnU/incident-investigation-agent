@@ -149,7 +149,7 @@ def test_a_status_code_named_after_other_words_is_still_searched(tmp_path):
 
 def test_a_miss_is_reported_and_not_stored():
     settings = _settings(Path("examples/logs"), connectors=("local_logs",))
-    batch = gather(settings, "payments-api")
+    batch = gather(settings, "catalog-api")
     assert "does not exist" in batch.text or "No lines matched" in batch.text or "Log directory" in batch.text
     assert batch.findings == ()
 

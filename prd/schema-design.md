@@ -143,7 +143,24 @@ One possible cause for one run. The status is always `hypothesis`. A second Inve
 
 Checks: `ck_hypothesis_role`, `ck_hypothesis_confidence`, `ck_hypothesis_status`. Indexes: `ix_hypotheses_incident_id`, `ix_hypotheses_run_id`.
 
-### 2.2.2 `hypothesis_evidence`
+### 2.2.2 `timeline_events`
+
+One timestamp taken from a tool result, stored in UTC, plus one computed gap sentence for the run.
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `id` | `uuid` | no | Primary key |
+| `incident_id` | `uuid` | no | Parent case |
+| `run_id` | `uuid` | no | The run that wrote this row |
+| `evidence_id` | `uuid` | yes | The evidence row the timestamp came from. Empty on the gap sentence |
+| `observed_at` | `timestamptz` | no | The event time in UTC |
+| `kind` | `varchar(16)` | no | `change`, `error`, `other`, or `gap` |
+| `summary` | `text` | no | The line, the diff, or the computed gap sentence |
+| `position` | `integer` | no | Order on the case sheet |
+
+Check: `ck_timeline_kind`. Indexes: `ix_timeline_events_incident_id`, `ix_timeline_events_run_id`.
+
+### 2.2.3 `hypothesis_evidence`
 
 The evidence rows a hypothesis cites, in the order they were cited.
 

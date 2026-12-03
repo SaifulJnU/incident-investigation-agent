@@ -156,6 +156,7 @@ class Settings:
     openrouter_api_key: str = ""
     openrouter_model: str = "openrouter/free"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    change_dir: Path = Path("examples/changes")
 
     @property
     def token_audience(self) -> str:
@@ -231,6 +232,7 @@ class Settings:
             aws_region=_env("AWS_REGION", "us-west-2"),
             aws_endpoint_url=_env("AWS_ENDPOINT_URL", ""),
             log_dir=Path(_env("LOG_DIR", "examples/logs")),
+            change_dir=Path(_env("CHANGE_DIR", str(Path(_env("LOG_DIR", "examples/logs")).parent / "changes"))),
             case_dir=Path(_env("CASE_DIR", ".case")),
             database_url=_env(
                 "DATABASE_URL",

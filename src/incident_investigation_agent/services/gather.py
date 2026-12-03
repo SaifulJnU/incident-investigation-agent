@@ -776,7 +776,7 @@ def _jobs(
     jobs = []
     for connector in ordered(names):
         once = [search for search in connector.searches if not search.repeats]
-        words = [search for search in connector.searches if search.repeats]
+        words = [search for search in connector.searches if search.repeats and search.words]
         for search in once:
             if not include_once:
                 continue
