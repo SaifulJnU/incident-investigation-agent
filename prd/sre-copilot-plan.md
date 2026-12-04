@@ -13,8 +13,8 @@ Each row below is done, partial, not started, or declined.
 | State | Count | Meaning |
 | --- | ---: | --- |
 | Done | 21 | The behavior is in this repository and is what a run does today |
-| Partial | 7 | A weaker version exists. The spec's version is still to build |
-| Not started | 7 | No implementation |
+| Partial | 8 | A weaker version exists. The spec's version is still to build |
+| Not started | 6 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
 
 Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline and one computed gap. Phase C hands the run to JetStream and resumes finished tool calls. Evaluation is still open.
@@ -58,16 +58,16 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 | Audit | Status changes record actor and time. Tool steps record the name, arguments, status, and error | The model transcript is still not stored |
 | Rate limits | The queue returns 429 when it is full | Upstream Datadog, Loki, and GitHub limits are not handled |
 | The 02:15 scenario | The sample log, the payments log, the commit, the diff hunk, and the computed gap are in the local files and on the timeline | The same run does not also show a metric and a trace |
+| Evaluation | Twenty labeled incidents and a scorer. The command prints scores for a results file and refuses to invent a score when the file is absent | No live model run is published. The README does not quote an accuracy number |
 
 ## What is not started
 
 1. Traces. No connector reads a trace id or joins a log line to a span.
 2. Schema validation of the report. Invalid model text is stored as a note, or the run fails when the note is empty. Hypothesis rows are validated. The note itself is still prose.
-3. An evaluation set of simulated incidents with a known cause, plus scores for cause, evidence, tool choice, finish rate, unsupported findings, duration, and cost.
-4. Separate screens for overview, live steps, and an evidence explorer. The case sheet now shows hypotheses, the timeline, the step list, and a Markdown export.
-5. OpenTelemetry spans for the investigation itself.
-6. Kubernetes.
-7. Cost per run.
+3. Separate screens for overview, live steps, and an evidence explorer. The case sheet now shows hypotheses, the timeline, the step list, and a Markdown export.
+4. OpenTelemetry spans for the investigation itself.
+5. Kubernetes.
+6. Cost per run.
 
 ## What this repository should not add next
 
@@ -163,6 +163,8 @@ The run row stays the record. JetStream carries the handoff.
 Done when the API is up, the worker is stopped, an Investigate still leaves a message in the stream, and starting the worker finishes that run. Done when killing the worker after two tool calls lets the next delivery finish without repeating those two calls, and a rollback suggestion cannot be executed from the product.
 
 ### Phase D — Measured quality
+
+The twenty incidents and the scorer are in the repository. A live model run is not published yet.
 
 - Twenty simulated incidents, each with the cause, the evidence that should be cited, and the tools that should be used. Include the sample checkout case, a missing source, a deploy with no matching logs, and a third-party outage.
 - Score cause match, cited-evidence precision, tool choice, finish rate, unsupported findings, and duration. Record token cost when the provider returns it.

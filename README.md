@@ -19,6 +19,8 @@ The alert system still pages. This service writes the investigation. The numbers
 
 The worker searches and records. It cannot commit, push, restart, or roll back.
 
+Twenty labeled incidents live in the evaluation command. `python -m incident_investigation_agent.eval` lists them. `python -m incident_investigation_agent.eval --results runs.json` prints cause match, cited-evidence precision, tool choice, finish rate, unsupported findings, duration, and token cost when the file records it. Without that file the command prints no score. The numbers are not a change in time to repair.
+
 ## What you can measure
 
 | Measure | What the product records |

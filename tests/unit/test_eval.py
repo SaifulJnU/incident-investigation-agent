@@ -1,0 +1,113 @@
+import json
+from pathlib import Path
+
+from incident_investigation_agent.eval.cases import CASES, case_by_id
+from incident_investigation_agent.eval.score import Attempt, render, score_all, score_case
+from incident_investigation_agent.eval.__main__ import main
+
+
+def test_the_set_has_the_four_required_shapes():
+    assert len(CASES) == 20
+    assert len({case.id for case in CASES}) == 20
+    kinds = {case.kind for case in CASES}
+    assert {"checkout", "missing-source", "deploy-without-logs", "third-party"} <= kinds
+
+
+def test_a_matching_run_scores_the_cause_the_evidence_and_the_tools():
+    case = case_by_id("checkout-vault-timeout")
+    grade = score_case(
+        case,
+        Attempt(
+            finished=True,
+            hypothesis="Leading cause: card vault timeout after abc1234.",
+            cited=("card vault timeout on checkout", "commit abc1234 pool_size = 2"),
+            tools=("search_logs", "list_recent_commits", "read_commit_diff"),
+            findings=("card vault timeout on checkout",),
+            duration_seconds=2.5,
+            token_cost=0.01,
+        ),
+    )
+    assert grade.cause_match == 1
+    assert grade.evidence_precision == 1
+    assert grade.tool_choice == 1
+    assert grade.finished is True
+    assert grade.unsupported == 0
+    assert grade.token_cost == 0.01
+
+
+def test_a_cited_row_that_is_not_expected_lowers_precision():
+    case = case_by_id("payments-vault-timeout")
+    grade = score_case(
+        case,
+        Attempt(
+            finished=True,
+            hypothesis="vault connection timed out",
+            cited=("vault connection timed out host=vault.internal:8443", "catalog status=200"),
+            tools=("search_logs",),
+            findings=("the customer was charged twice",),
+        ),
+    )
+    assert grade.evidence_precision == 0.5
+    assert grade.unsupported == 1
+
+
+def test_a_missing_source_is_precise_only_when_nothing_is_cited():
+    case = case_by_id("missing-billing-logs")
+    empty = score_case(
+        case,
+        Attempt(finished=True, hypothesis="The evidence for this cause is missing."),
+    )
+    invented = score_case(
+        case,
+        Attempt(
+            finished=True,
+            hypothesis="The evidence for this cause is missing.",
+            cited=("invented stack trace",),
+        ),
+    )
+    assert empty.cause_match == 1
+    assert empty.evidence_precision == 1
+    assert invented.evidence_precision == 0
+
+
+def test_an_absent_run_is_not_finished_and_matches_nothing():
+    grade = score_case(case_by_id("empty-window"), None)
+    assert grade.finished is False
+    assert grade.cause_match == 0
+    assert grade.tool_choice == 0
+
+
+def test_the_command_prints_twenty_rows_and_does_not_invent_a_cost(tmp_path: Path, capsys):
+    path = tmp_path / "runs.json"
+    path.write_text(
+        json.dumps(
+            {
+                "checkout-vault-timeout": {
+                    "finished": True,
+                    "hypothesis": "card vault timeout",
+                    "cited": ["card vault timeout", "abc1234"],
+                    "tools": ["search_logs", "list_recent_commits", "read_commit_diff"],
+                    "findings": [],
+                    "duration_seconds": 1.5,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    main(["--results", str(path)])
+    text = capsys.readouterr().out
+    assert "checkout-vault-timeout" in text
+    assert "mean" in text
+    assert "not a change in time to repair" in text
+    assert text.count("\n") >= 21
+    grades = score_all({})
+    assert len(grades) == 20
+    assert render(grades).splitlines()[-2].endswith("-")
+
+
+def test_no_results_file_lists_the_cases_without_a_score(capsys):
+    main([])
+    text = capsys.readouterr().out
+    assert "No run is recorded" in text
+    assert "checkout-vault-timeout" in text
+    assert "mean" not in text
