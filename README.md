@@ -19,7 +19,9 @@ The alert system still pages. This service writes the investigation. The numbers
 
 The worker searches and records. It cannot commit, push, restart, or roll back.
 
-Twenty labeled incidents live in the evaluation command. `python -m incident_investigation_agent.eval` lists them. `python -m incident_investigation_agent.eval --results runs.json` prints cause match, cited-evidence precision, tool choice, finish rate, unsupported findings, duration, and token cost when the file records it. Without that file the command prints no score. The numbers are not a change in time to repair.
+Twenty labeled incidents live in the evaluation command. `python -m incident_investigation_agent.eval` lists them. `python -m incident_investigation_agent.eval --results runs.json` prints cause match, cited-evidence precision, tool choice, finish rate, unsupported findings, duration, and token cost when the file records it. Without that file the command prints no score.
+
+On 4 December 2026, `python -m incident_investigation_agent.eval --local` searched the sample files and printed mean cause 0.00, evidence 0.97, tools 1.00, finish 1.00, and unsupported findings 0.00. Duration was under 0.01 seconds. Token cost was not reported. Cause match is 0 because no model wrote a note. Evidence is 0.97 because the payments deploy commit does not contain `version=1.42.0`, so that cited row does not match. These figures are the sample files, not a model accuracy, and they are not a change in time to repair.
 
 ## What you can measure
 

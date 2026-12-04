@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from incident_investigation_agent.eval.cases import CASES, case_by_id
+from incident_investigation_agent.eval.local import run_local
 from incident_investigation_agent.eval.score import Attempt, render, score_all, score_case
 from incident_investigation_agent.eval.__main__ import main
 
@@ -103,6 +104,31 @@ def test_the_command_prints_twenty_rows_and_does_not_invent_a_cost(tmp_path: Pat
     grades = score_all({})
     assert len(grades) == 20
     assert render(grades).splitlines()[-2].endswith("-")
+
+
+def test_the_local_files_fill_evidence_and_leave_the_cause_empty():
+    attempts = run_local()
+    assert set(attempts) == {case.id for case in CASES}
+    checkout = attempts["checkout-vault-timeout"]
+    assert "card vault timeout" in "\n".join(checkout.cited)
+    payments = attempts["github-diff-pool"]
+    assert "pool_size = 2" in "\n".join(payments.cited)
+    assert "abc1234" in "\n".join(payments.cited)
+    assert checkout.hypothesis == ""
+    assert checkout.token_cost is None
+    assert checkout.finished is True
+    missing = attempts["missing-billing-logs"]
+    assert missing.cited == ()
+    assert missing.tools == ("search_logs",)
+    cloud = attempts["missing-cloudwatch"]
+    assert cloud.cited == ()
+    assert cloud.tools == ("search_cloudwatch",)
+    grades = score_all(attempts)
+    assert all(grade.cause_match == 0 for grade in grades)
+    assert all(grade.token_cost is None for grade in grades)
+    assert score_case(case_by_id("checkout-vault-timeout"), checkout).evidence_precision == 1
+    deploy = score_case(case_by_id("payments-deploy-142"), attempts["payments-deploy-142"])
+    assert deploy.evidence_precision == 0.5
 
 
 def test_no_results_file_lists_the_cases_without_a_score(capsys):

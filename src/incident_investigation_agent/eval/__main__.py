@@ -2,8 +2,10 @@
 
     python -m incident_investigation_agent.eval
     python -m incident_investigation_agent.eval --results runs.json
+    python -m incident_investigation_agent.eval --local
 
 A missing results file prints the case list and does not invent a score.
+`--local` searches examples/ and leaves the hypothesis empty.
 """
 
 from __future__ import annotations
@@ -14,13 +16,26 @@ import sys
 from pathlib import Path
 
 from incident_investigation_agent.eval.cases import CASES
+from incident_investigation_agent.eval.local import run_local
 from incident_investigation_agent.eval.score import Attempt, render, score_all
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Score the twenty labeled incidents.")
     parser.add_argument("--results", type=Path, help="JSON object of case id to one run")
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="Score the sample log and commit files. No model is called.",
+    )
     args = parser.parse_args(argv)
+    if args.local:
+        print(
+            "Local files under examples/. No model wrote a note, so cause match is 0. "
+            "Token cost was not reported. This is not a model accuracy."
+        )
+        print(render(score_all(run_local())))
+        return
     if args.results is None:
         print(f"{len(CASES)} labeled incidents. No run is recorded, so no score is printed.")
         for case in CASES:

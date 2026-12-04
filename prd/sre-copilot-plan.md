@@ -58,7 +58,7 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 | Audit | Status changes record actor and time. Tool steps record the name, arguments, status, and error | The model transcript is still not stored |
 | Rate limits | The queue returns 429 when it is full | Upstream Datadog, Loki, and GitHub limits are not handled |
 | The 02:15 scenario | The sample log, the payments log, the commit, the diff hunk, and the computed gap are in the local files and on the timeline | The same run does not also show a metric and a trace |
-| Evaluation | Twenty labeled incidents and a scorer. The command prints scores for a results file and refuses to invent a score when the file is absent | No live model run is published. The README does not quote an accuracy number |
+| Evaluation | Twenty labeled incidents, a scorer, and a local-file check. On 4 December 2026 that check printed cause 0.00, evidence 0.97, tools 1.00, finish 1.00, unsupported 0. Cause is 0 because no model wrote a note | A live model run is not published. Those figures are the sample files, not a model accuracy |
 
 ## What is not started
 
