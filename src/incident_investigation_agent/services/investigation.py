@@ -22,7 +22,9 @@ from incident_investigation_agent.repositories.cases import (
 )
 from incident_investigation_agent.services.heartbeat import worker_alive
 from incident_investigation_agent.services.agent import investigate_case
+from incident_investigation_agent.services.approval import record_approval
 from incident_investigation_agent.services.hypothesis import record_hypotheses
+from incident_investigation_agent.services.steps import StepBook, reset_steps, use_steps
 from incident_investigation_agent.services.timeline import align_note, record_timeline
 from incident_investigation_agent.infrastructure.connectors.catalog import word_labels
 from incident_investigation_agent.services.gather import SearchBatch, gather
@@ -281,27 +283,32 @@ def execute(factory: sessionmaker[Session], settings: Settings, run_id, investig
     prompt = investigation_prompt(brief, store.list())
     runner = investigate or investigate_text
     started = time.perf_counter()
-    with bind_investigation(incident_id, run_id):
-        log.info(
-            "investigation started service=%s provider=%s",
-            service_name,
-            settings.model_provider,
-        )
-        try:
-            report = runner(settings, store, prompt, service_name, related)
-            sentence = record_timeline(factory, incident_id, run_id, store.list())
-            report = align_note(report, sentence)
-            record_hypotheses(factory, incident_id, run_id, report, store.list())
-        except Exception as exc:
-            safe = redact(str(exc), configured_secrets(settings))[:2000]
-            detail = safe.splitlines()[0][:300] if safe else exc.__class__.__name__
-            log.error("investigation failed error=%s", detail)
-            _finish(factory, run_id, status="failed", error=safe or exc.__class__.__name__)
-            return
-        if _finish(factory, run_id, status="completed", report=report):
-            log.info("investigation completed seconds=%.2f", time.perf_counter() - started)
-            return
-        log.info("investigation already finished seconds=%.2f", time.perf_counter() - started)
+    token = use_steps(StepBook(factory, incident_id, run_id))
+    try:
+        with bind_investigation(incident_id, run_id):
+            log.info(
+                "investigation started service=%s provider=%s",
+                service_name,
+                settings.model_provider,
+            )
+            try:
+                report = runner(settings, store, prompt, service_name, related)
+                sentence = record_timeline(factory, incident_id, run_id, store.list())
+                report = align_note(report, sentence)
+                record_hypotheses(factory, incident_id, run_id, report, store.list())
+                record_approval(factory, incident_id, run_id, report, service_name)
+            except Exception as exc:
+                safe = redact(str(exc), configured_secrets(settings))[:2000]
+                detail = safe.splitlines()[0][:300] if safe else exc.__class__.__name__
+                log.error("investigation failed error=%s", detail)
+                _finish(factory, run_id, status="failed", error=safe or exc.__class__.__name__)
+                return
+            if _finish(factory, run_id, status="completed", report=report):
+                log.info("investigation completed seconds=%.2f", time.perf_counter() - started)
+                return
+            log.info("investigation already finished seconds=%.2f", time.perf_counter() - started)
+    finally:
+        reset_steps(token)
 
 
 def run_once(factory: sessionmaker[Session], settings: Settings, investigate=None) -> bool:

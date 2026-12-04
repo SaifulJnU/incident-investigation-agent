@@ -279,6 +279,82 @@ class HypothesisEvidence(Base):
     hypothesis: Mapped[Hypothesis] = relationship(back_populates="links")
 
 
+class OutboxMessage(Base):
+    """One JetStream publish for a run. Written in the same transaction as the insert."""
+
+    __tablename__ = "investigation_outbox"
+    __table_args__ = (Index("uq_outbox_run", "run_id", unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("investigation_runs.id", ondelete="CASCADE"),
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ToolStep(Base):
+    """One read-only tool call. A finished step is the checkpoint for a resumed run."""
+
+    __tablename__ = "tool_steps"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('completed', 'failed')",
+            name="ck_tool_step_status",
+        ),
+        Index("uq_tool_step_call", "run_id", "name", "arguments", unique=True),
+        Index("ix_tool_steps_incident_id", "incident_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("incidents.id", ondelete="CASCADE"),
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("investigation_runs.id", ondelete="CASCADE"),
+    )
+    name: Mapped[str] = mapped_column(String(80))
+    arguments: Mapped[str] = mapped_column(Text())
+    status: Mapped[str] = mapped_column(String(16))
+    error: Mapped[str] = mapped_column(Text(), default="")
+    evidence_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("evidence.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Approval(Base):
+    """A suggested rollback. Status stays waiting. No worker performs it."""
+
+    __tablename__ = "approvals"
+    __table_args__ = (
+        CheckConstraint("action = 'rollback'", name="ck_approval_action"),
+        CheckConstraint("status = 'waiting'", name="ck_approval_status"),
+        Index("uq_approval_run", "run_id", unique=True),
+        Index("ix_approvals_incident_id", "incident_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("incidents.id", ondelete="CASCADE"),
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("investigation_runs.id", ondelete="CASCADE"),
+    )
+    action: Mapped[str] = mapped_column(String(40))
+    target: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(16), default="waiting")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class WorkerBeat(Base):
     """One row per worker process. Health is up when any row is still fresh."""
 

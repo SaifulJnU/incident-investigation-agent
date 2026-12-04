@@ -154,10 +154,34 @@ class IncidentPage(BaseModel):
     next_before_id: UUID | None = None
 
 
+class StepOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    run_id: UUID
+    name: str
+    arguments: str
+    status: Literal["completed", "failed"]
+    error: str = ""
+    evidence_id: UUID | None = None
+
+
+class ApprovalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    run_id: UUID
+    action: Literal["rollback"]
+    target: str
+    status: Literal["waiting"]
+
+
 class IncidentDetail(IncidentOut):
     evidence: list[EvidenceOut]
     hypotheses: list[HypothesisOut] = Field(default_factory=list)
     timeline: list[TimelineOut] = Field(default_factory=list)
     gap: str | None = None
+    steps: list[StepOut] = Field(default_factory=list)
+    approvals: list[ApprovalOut] = Field(default_factory=list)
     runs: list[RunOut]
     status_changes: list[StatusChangeOut]

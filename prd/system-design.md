@@ -75,7 +75,7 @@ sequenceDiagram
     Worker->>DB: store that tool result
   end
   Model-->>Worker: incident note
-  Worker->>DB: save note, hypothesis rows, UTC timeline and the computed gap, status=completed
+  Worker->>DB: save note, hypothesis rows, UTC timeline, tool steps, status=completed
   Console->>API: GET /api/incidents/{id}
   API-->>Console: note, evidence, hypotheses, run status
 ```

@@ -17,6 +17,8 @@ from incident_investigation_agent.infrastructure.llm import build_model
 from incident_investigation_agent.infrastructure.redact import configured_secrets, redact
 from incident_investigation_agent.services.gather import FINDING_TEXT_LIMIT, LINE_CAP
 from incident_investigation_agent.services.report import message_text
+from incident_investigation_agent.services.retry import call_with_retry
+from incident_investigation_agent.services.steps import argument_key, current_steps
 from incident_investigation_agent.services.timeline import events_from, gap_sentence
 
 NUDGE = (
@@ -242,13 +244,23 @@ def _call(
     if name not in services:
         listed = ", ".join(services) if services else "none"
         return f"You cannot search {name or 'that service'} on this case. You can search: {listed}."
+    book = current_steps()
+    key = argument_key(name, query)
+    if book is not None:
+        replay = book.replay(search.label, key)
+        if replay is not None:
+            return replay
     if not budget.allow():
         if budget.stopped and not _already_limited(store):
             store.add("timeline", _LIMIT, "worker")
         return _LIMIT
+    failed: Exception | None = None
     try:
-        text = search.call(settings, name, query, LINE_CAP, started_at)
+        text = call_with_retry(
+            lambda: search.call(settings, name, query, LINE_CAP, started_at)
+        )
     except Exception as exc:
+        failed = exc
         text = f"{search.failure}: {exc.__class__.__name__}."
     cleaned = redact(str(text), configured_secrets(settings)).strip()
     if not cleaned:
@@ -257,6 +269,14 @@ def _call(
     shown = f"{title} {name}: {summary}" if many else f"{title}: {summary}"
     kind = search.kind if search.kind in EVIDENCE_KINDS else "log"
     item = store.add(kind, shown, search.label)
+    if book is not None:
+        book.record(
+            search.label,
+            key,
+            status="failed" if failed else "completed",
+            error="" if failed is None else f"{search.failure}: {failed.__class__.__name__}.",
+            evidence_id=item.id,
+        )
     if item.id:
         return f"{shown}\nEvidence id: {item.id}"
     return shown

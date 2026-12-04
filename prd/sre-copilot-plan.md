@@ -12,12 +12,12 @@ Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 17 | The behavior is in this repository and is what a run does today |
-| Partial | 9 | A weaker version exists. The spec's version is still to build |
-| Not started | 10 | No implementation |
+| Done | 21 | The behavior is in this repository and is what a run does today |
+| Partial | 7 | A weaker version exists. The spec's version is still to build |
+| Not started | 7 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
 
-Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline and one computed gap. Checkpoint and evaluation are still open.
+Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline and one computed gap. Phase C hands the run to JetStream and resumes finished tool calls. Evaluation is still open.
 
 ## What is done
 
@@ -25,9 +25,13 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | --- | --- |
 | Case with severity, status, owner, and who opened, mitigated, or resolved it | `incidents`, `status_changes` |
 | Up to four related services, each checked against the caller's grant | `incident_services`, incident routes |
-| The run row is the job record. `NOTIFY` wakes a worker that is already listening. Claim is fair by owning service. Caps return 429 | `investigation_runs`, `worker.py`, `queue_wake.py` |
+| The run row is the job record. `NOTIFY` wakes a worker that is already listening when `NATS_URL` is empty. Claim is fair by owning service. Caps return 429 | `investigation_runs`, `worker.py`, `queue_wake.py` |
+| JetStream keeps the handoff until the run is completed or failed. The message id is the run id. A live run is not started twice. A dead worker's run is resumed | `investigation_outbox`, `infrastructure/nats.py`, `services/handoff.py` |
+| Each tool call is stored. A resumed run does not repeat a finished call. Connector failures retry with backoff and jitter, then the failure is recorded | `tool_steps`, `services/steps.py`, `services/retry.py` |
+| A suggested rollback is an approval row with status `waiting`. Nothing in this product executes it | `approvals`, `services/approval.py` |
+| The case sheet lists the steps and can export the hypothesis and the timeline as Markdown | `web/src/IncidentSheet.tsx`, `services/export.py` |
 | A second Investigate on the same case returns 409 while one run is queued or running | partial unique index `uq_incident_active_run` |
-| A dead worker's run is failed and the slot is freed. A run past 20 minutes is failed | `release_orphaned_runs`, `release_stale_runs` |
+| When `NATS_URL` is empty, a dead worker's run is failed and the slot is freed. A run past 20 minutes is failed either way | `release_orphaned_runs`, `release_stale_runs` |
 | Tools are read-only. The note cannot claim this run restarted, rolled back, or deployed the service | connector modules, `keep_note` |
 | Each connector call has a timeout. A run has a tool-call cap (`MAX_CONNECTOR_CALLS`, default 48) | connector clients, `SearchBudget` |
 | The model chooses the tool and the query. If it skips a listed source or a named service, the worker sends it back once | `services/agent.py` |
@@ -51,24 +55,19 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 | GitHub | Commit sha, time, subject, and a capped diff for one commit. Local compose reads `examples/changes` when no token is set | No pull request |
 | Metrics | One Datadog query, only when `DATADOG_METRIC` is set. The tool can return last and peak | The agent is not required to start from latency and error rate. Local compose does not run Datadog |
 | Service relationships | The case names related services the caller may read. `payments-api` has a sample log | No dependency map. Do not infer one from service names |
-| Audit | Status changes record actor and time | Tool calls are not a queryable audit log. Schema design already says the model transcript is not stored |
-| Retries | CloudWatch client retries twice. A failed run stays failed. A new Investigate inserts a new row | No backoff with jitter per connector |
+| Audit | Status changes record actor and time. Tool steps record the name, arguments, status, and error | The model transcript is still not stored |
 | Rate limits | The queue returns 429 when it is full | Upstream Datadog, Loki, and GitHub limits are not handled |
-| Live investigation view | The case sheet polls and evidence appears while the run is in progress | No step list with tool name, arguments, status, and error |
 | The 02:15 scenario | The sample log, the payments log, the commit, the diff hunk, and the computed gap are in the local files and on the timeline | The same run does not also show a metric and a trace |
 
 ## What is not started
 
 1. Traces. No connector reads a trace id or joins a log line to a span.
-2. Checkpoint and resume. Today a crash fails the run. Finished tool results are already in `evidence`, but the next run starts over and does not reuse them as a checkpoint.
-3. NATS JetStream as the durable handoff. Today a worker that is down at commit time never receives `NOTIFY`. The row waits until some worker polls.
-4. Schema validation of the report. Invalid model text is stored as a note, or the run fails when the note is empty. Hypothesis rows are validated. The note itself is still prose.
-5. An approval record for a suggested rollback. The product correctly refuses to perform one. It does not yet store "proposed, waiting for a person".
-6. An evaluation set of simulated incidents with a known cause, plus scores for cause, evidence, tool choice, finish rate, unsupported findings, duration, and cost.
-7. The four screens: overview, live steps, evidence explorer, and an exportable report. The case sheet now shows hypotheses and the timeline.
-8. OpenTelemetry spans for the investigation itself.
-9. Kubernetes.
-10. Cost per run.
+2. Schema validation of the report. Invalid model text is stored as a note, or the run fails when the note is empty. Hypothesis rows are validated. The note itself is still prose.
+3. An evaluation set of simulated incidents with a known cause, plus scores for cause, evidence, tool choice, finish rate, unsupported findings, duration, and cost.
+4. Separate screens for overview, live steps, and an evidence explorer. The case sheet now shows hypotheses, the timeline, the step list, and a Markdown export.
+5. OpenTelemetry spans for the investigation itself.
+6. Kubernetes.
+7. Cost per run.
 
 ## What this repository should not add next
 
@@ -144,6 +143,8 @@ Done when one local incident shows the sample log, the commit, the diff hunk, an
 
 ### Phase C — JetStream handoff, resume, and a safe suggestion
 
+Done. A stopped worker still leaves a JetStream message, and the next delivery finishes the run without repeating finished tool calls. A rollback suggestion stays waiting.
+
 `NOTIFY` is a wake-up, not a queue. If no worker is listening when the insert commits, the notice is discarded. The row sits in `queued` until a later poll. If a worker dies after it has taken the work, the next loop fails that run. JetStream keeps the message until the run reaches `completed` or `failed`, and a new worker can take it again.
 
 The run row stays the record. JetStream carries the handoff.
@@ -174,16 +175,12 @@ Done when the evaluation command prints those scores for the twenty cases, and t
 
 Accurate today:
 
-"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
+"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
 
 Not accurate today:
 
 - It confirms root cause.
-- It inspects the code change, not only the commit subject.
-- It correlates a timeline by itself.
-- It resumes a crashed investigation from a checkpoint.
 - It has a measured accuracy on a labeled incident set.
 - The control plane is Go.
-- A crashed worker's investigation is redelivered by NATS. Today the wake-up is `NOTIFY`, and a dead worker's run is failed.
 
-The Go sentence stays inaccurate. The NATS sentence becomes accurate after Phase C. The others become accurate only after the phase that builds them.
+The Go sentence stays inaccurate. Measured accuracy becomes accurate only after Phase D.

@@ -170,6 +170,54 @@ The evidence rows a hypothesis cites, in the order they were cited.
 | `evidence_id` | `uuid` | no | The cited evidence. Part of the primary key |
 | `position` | `integer` | no | Order on the case sheet, starting at 0 |
 
+### 2.2.4 `investigation_outbox`
+
+One JetStream publish for a run, written in the same transaction as the run insert. `published_at` stays empty until the broker accepts the message. The JetStream message id is the run id.
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `id` | `uuid` | no | Primary key |
+| `run_id` | `uuid` | no | The run. Unique |
+| `created_at` | `timestamptz` | no | When the row was inserted |
+| `published_at` | `timestamptz` | yes | When JetStream accepted the message |
+
+Index: `uq_outbox_run` on `run_id`.
+
+### 2.2.5 `tool_steps`
+
+One finished read-only tool call. A resumed run loads these rows and does not repeat a finished call.
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `id` | `uuid` | no | Primary key |
+| `incident_id` | `uuid` | no | Parent case |
+| `run_id` | `uuid` | no | The run that made the call |
+| `name` | `varchar(80)` | no | Tool name |
+| `arguments` | `text` | no | Service and query, as a stable JSON object |
+| `status` | `varchar(16)` | no | `completed` or `failed` |
+| `error` | `text` | no | Empty when the call completed |
+| `evidence_id` | `uuid` | yes | The evidence row this call stored |
+| `position` | `integer` | no | Order on the case sheet |
+| `created_at` | `timestamptz` | no | When the call finished |
+
+Check: `ck_tool_step_status`. Indexes: `ix_tool_steps_incident_id`, unique `uq_tool_step_call` on `run_id`, `name`, `arguments`.
+
+### 2.2.6 `approvals`
+
+A suggested rollback. The status cannot leave `waiting`. No worker performs the action.
+
+| Column | Type | Null | Meaning |
+| --- | --- | --- | --- |
+| `id` | `uuid` | no | Primary key |
+| `incident_id` | `uuid` | no | Parent case |
+| `run_id` | `uuid` | no | The run that suggested it. Unique |
+| `action` | `varchar(40)` | no | Always `rollback` |
+| `target` | `varchar(200)` | no | The service named on the case |
+| `status` | `varchar(16)` | no | Always `waiting` |
+| `created_at` | `timestamptz` | no | When the suggestion was stored |
+
+Checks: `ck_approval_action`, `ck_approval_status`. Indexes: `ix_approvals_incident_id`, unique `uq_approval_run` on `run_id`.
+
 ### 2.3 `investigation_runs`
 
 One execution of Investigate. The same case may be investigated again after a previous run has finished. The console shows every run, newest first. The note on screen is `report` from the latest completed run.

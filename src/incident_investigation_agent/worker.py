@@ -17,6 +17,8 @@ from incident_investigation_agent.services.heartbeat import (
     process_beat_name,
     record_beat,
 )
+from incident_investigation_agent.infrastructure.nats import NatsHandoff
+from incident_investigation_agent.services.handoff import deliver, publish_pending, room_for
 from incident_investigation_agent.services.investigation import (
     claim_available,
     execute,
@@ -98,7 +100,7 @@ def main() -> None:
     wait_for_database(factory)
     stop = threading.Event()
     beat = process_beat_name()
-    _listen_for_stop(factory, stop, beat)
+    _listen_for_stop(factory, stop, beat, handoff=bool(settings.nats_url))
     threading.Thread(
         target=run_heartbeat,
         args=(factory, stop),
@@ -108,12 +110,16 @@ def main() -> None:
     ).start()
     names = ",".join(enabled_connectors(settings.app_env, settings.connectors))
     log.info(
-        "worker ready provider=%s env=%s connectors=%s beat=%s",
+        "worker ready provider=%s env=%s connectors=%s beat=%s handoff=%s",
         settings.model_provider,
         settings.app_env,
         names,
         beat,
+        "jetstream" if settings.nats_url else "notify",
     )
+    if settings.nats_url:
+        _run_jetstream(factory, settings, beat, stop)
+        return
     wake = QueueWake(settings.database_url)
     while True:
         try:
@@ -161,13 +167,48 @@ def _run_available(factory, settings: Settings, beat: str) -> bool:
             drop_run(run_id)
 
 
-def _listen_for_stop(factory, stop: threading.Event, beat: str) -> None:
+def _run_jetstream(factory, settings: Settings, beat: str, stop: threading.Event) -> None:
+    """Pull deliveries until the process is stopped. A live run is not started twice."""
+    handoff = NatsHandoff(settings.nats_url, settings.max_running_runs)
+    while not stop.is_set():
+        try:
+            with factory() as session:
+                record_beat(session, name=beat)
+                session.commit()
+            publish_pending(factory, handoff)
+            room = room_for(factory, settings)
+            if room < 1:
+                stop.wait(0.5)
+                continue
+            messages = handoff.pull(min(settings.worker_batch, room), timeout=1)
+            if not messages:
+                continue
+            for message in messages:
+                if stop.is_set():
+                    message.nak(1)
+                    continue
+                deliver(
+                    factory,
+                    settings,
+                    beat,
+                    message,
+                    lambda run_id: execute(factory, settings, run_id),
+                )
+        except Exception:
+            log.exception("handoff loop failed")
+            stop.wait(1)
+
+
+def _listen_for_stop(factory, stop: threading.Event, beat: str, *, handoff: bool = False) -> None:
     def _on_stop(signum, _frame):
         stop.set()
         try:
             silence_beat(factory, beat)
         except Exception:
             log.exception("could not clear the worker heartbeat")
+        if handoff:
+            log.info("worker stopped signal=%s beat=%s handoff=jetstream", signum, beat)
+            raise SystemExit(0)
         try:
             released = release_on_stop(factory, held_run_ids())
             log.info("worker stopped signal=%s released=%s beat=%s", signum, released, beat)

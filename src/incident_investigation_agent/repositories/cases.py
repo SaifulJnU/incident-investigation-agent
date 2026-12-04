@@ -10,11 +10,14 @@ from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from incident_investigation_agent.db.models import (
+    Approval,
     EvidenceItem,
     Hypothesis,
     HypothesisEvidence,
     Incident,
+    OutboxMessage,
     TimelineEvent,
+    ToolStep,
     IncidentService,
     InvestigationRun,
     StatusChange,
@@ -221,6 +224,117 @@ def _evidence_id(raw: str, valid: set[uuid.UUID]) -> uuid.UUID | None:
     if evidence_id not in valid:
         return None
     return evidence_id
+
+
+def enqueue_outbox(session: Session, run_id) -> OutboxMessage:
+    """Remember a run that still needs a JetStream message. Same transaction as the insert."""
+    row = OutboxMessage(run_id=run_id, created_at=utcnow())
+    session.add(row)
+    session.flush()
+    return row
+
+
+def pending_outbox(session: Session) -> list[OutboxMessage]:
+    return list(
+        session.scalars(
+            select(OutboxMessage)
+            .where(OutboxMessage.published_at.is_(None))
+            .order_by(OutboxMessage.created_at, OutboxMessage.id)
+        ).all()
+    )
+
+
+def mark_outbox_published(session: Session, run_id) -> None:
+    row = session.scalar(select(OutboxMessage).where(OutboxMessage.run_id == run_id))
+    if row is not None and row.published_at is None:
+        row.published_at = utcnow()
+
+
+def steps_for(session: Session, incident_id) -> list[ToolStep]:
+    return list(
+        session.scalars(
+            select(ToolStep)
+            .where(ToolStep.incident_id == incident_id)
+            .order_by(ToolStep.position, ToolStep.created_at, ToolStep.id)
+        ).all()
+    )
+
+
+def find_step(session: Session, run_id, name: str, arguments: str) -> ToolStep | None:
+    return session.scalar(
+        select(ToolStep).where(
+            ToolStep.run_id == run_id,
+            ToolStep.name == name,
+            ToolStep.arguments == arguments,
+        )
+    )
+
+
+def save_step(
+    session: Session,
+    incident_id,
+    run_id,
+    *,
+    name: str,
+    arguments: str,
+    status: str,
+    error: str,
+    evidence_id,
+) -> ToolStep:
+    """Store one finished call. A second save of the same call leaves the first row."""
+    existing = find_step(session, run_id, name, arguments)
+    if existing is not None:
+        return existing
+    position = session.scalar(
+        select(func.count()).select_from(ToolStep).where(ToolStep.run_id == run_id)
+    )
+    evidence = _evidence_id(evidence_id, set(
+        session.scalars(select(EvidenceItem.id).where(EvidenceItem.incident_id == incident_id)).all()
+    ))
+    row = ToolStep(
+        incident_id=incident_id,
+        run_id=run_id,
+        name=name[:80],
+        arguments=arguments,
+        status=status if status in {"completed", "failed"} else "failed",
+        error=(error or "")[:2000],
+        evidence_id=evidence,
+        position=int(position or 0),
+        created_at=utcnow(),
+    )
+    session.add(row)
+    session.flush()
+    return row
+
+
+def approvals_for(session: Session, incident_id) -> list[Approval]:
+    return list(
+        session.scalars(
+            select(Approval)
+            .where(Approval.incident_id == incident_id)
+            .order_by(Approval.created_at, Approval.id)
+        ).all()
+    )
+
+
+def save_approval(session: Session, incident_id, run_id, *, action: str, target: str) -> Approval | None:
+    """Store one waiting rollback. A second suggestion for the same run is ignored."""
+    if action != "rollback":
+        return None
+    existing = session.scalar(select(Approval).where(Approval.run_id == run_id))
+    if existing is not None:
+        return existing
+    row = Approval(
+        incident_id=incident_id,
+        run_id=run_id,
+        action="rollback",
+        target=(target or "")[:200],
+        status="waiting",
+        created_at=utcnow(),
+    )
+    session.add(row)
+    session.flush()
+    return row
 
 
 def save_hypotheses(session: Session, incident_id, run_id, drafts) -> None:

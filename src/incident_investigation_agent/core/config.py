@@ -157,6 +157,7 @@ class Settings:
     openrouter_model: str = "openrouter/free"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     change_dir: Path = Path("examples/changes")
+    nats_url: str = ""
 
     @property
     def token_audience(self) -> str:
@@ -285,4 +286,5 @@ class Settings:
             worker_batch=_int_env("WORKER_BATCH", 4, 1, 16),
             max_related_services=_int_env("MAX_RELATED_SERVICES", 4, 1, 8),
             max_connector_calls=_int_env("MAX_CONNECTOR_CALLS", 48, 1, 400),
+            nats_url=_env("NATS_URL", ""),
         )

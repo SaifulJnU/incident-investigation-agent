@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   addNote,
+  exportReport,
   getIncident,
   investigate,
   updateIncident,
@@ -115,6 +116,25 @@ export function IncidentSheet() {
 
   async function refresh() {
     setDetail(await getIncident(id));
+  }
+
+  async function onExport() {
+    setBusy(true);
+    setError(null);
+    try {
+      const text = await exportReport(id);
+      const blob = new Blob([text], { type: "text/markdown" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${detail?.service ?? "case"}.md`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not export this case.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function onInvestigate() {
@@ -257,6 +277,9 @@ export function IncidentSheet() {
         >
           Mark resolved
         </button>
+        <button type="button" className="secondary" onClick={onExport} disabled={busy}>
+          Export Markdown
+        </button>
       </div>
       {error ? (
         <p className="problem" role="alert">
@@ -287,6 +310,8 @@ export function IncidentSheet() {
         )}
       </section>
       <Clock detail={detail} />
+      <Steps detail={detail} />
+      <Approvals detail={detail} />
       <Hypotheses detail={detail} />
       <form onSubmit={onNote} className="intake note-form">
         <h2>Add a note</h2>
@@ -379,6 +404,46 @@ function caseClock(detail: IncidentDetail): ClockEntry[] {
     }
     return left.order - right.order;
   });
+}
+
+function Steps({ detail }: { detail: IncidentDetail }) {
+  const rows = detail.steps ?? [];
+  if (rows.length === 0) {
+    return null;
+  }
+  return (
+    <section className="hypotheses">
+      <h2>Steps</h2>
+      <ol className="timeline">
+        {rows.map((step) => (
+          <li key={step.id}>
+            <span className="kind">{step.status === "failed" ? "Failed" : "Done"}</span>
+            <p>{step.name}</p>
+            <p className="quiet">{step.arguments}</p>
+            {step.error ? <p className="problem">{step.error}</p> : null}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Approvals({ detail }: { detail: IncidentDetail }) {
+  const rows = detail.approvals ?? [];
+  if (rows.length === 0) {
+    return null;
+  }
+  return (
+    <section className="hypotheses">
+      <h2>Suggested rollback</h2>
+      <p className="quiet">Waiting for a person. This case does not run it.</p>
+      {rows.map((row) => (
+        <p key={row.id}>
+          {row.action} {row.target}
+        </p>
+      ))}
+    </section>
+  );
 }
 
 function Clock({ detail }: { detail: IncidentDetail }) {

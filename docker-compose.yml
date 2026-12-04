@@ -60,6 +60,8 @@ services:
       APP_ENV: local
       # Two log sources, plus the sample commit and diff when GitHub has no token.
       CONNECTORS: cloudwatch,local_logs,github
+      # JetStream keeps the handoff until the run finishes. An empty NATS_URL falls back to NOTIFY.
+      NATS_URL: nats://nats:4222
       LOG_LEVEL: INFO
       # Local sign-in only. Production sets AUTH_MODE=oidc and does not set DEV_AUTH_SECRET.
       AUTH_MODE: dev
@@ -70,6 +72,8 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
+      nats:
+        condition: service_started
       postgres:
         condition: service_healthy
     # Liveness only. A database that is still starting, or a stopped worker,
@@ -98,10 +102,18 @@ services:
     # The API health check reads this heartbeat.
     # Start with Postgres, then wait until worker_beats exists.
     depends_on:
+      nats:
+        condition: service_started
       floci:
         condition: service_started
       postgres:
         condition: service_healthy
+
+  nats:
+    image: nats:2.11-alpine
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "127.0.0.1:4222:4222"
 
   checkout:
     image: incident-investigation-agent-worker

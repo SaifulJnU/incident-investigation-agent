@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,16 +23,19 @@ from incident_investigation_agent.api.schemas import (
     Status,
 )
 from incident_investigation_agent.core.config import Settings
-from incident_investigation_agent.db.models import utcnow
+from incident_investigation_agent.db.models import Approval, utcnow
 from incident_investigation_agent.domain.access import Principal
 from incident_investigation_agent.repositories.cases import (
     CASE_PAGE_SIZE,
     active_run,
     add_evidence,
+    approvals_for,
     clean_related,
+    enqueue_outbox,
     evidence_for,
     get_incident,
     hypotheses_for,
+    steps_for,
     timeline_for,
     incident_counts,
     list_incidents,
@@ -44,6 +48,7 @@ from incident_investigation_agent.repositories.cases import (
     runs_for,
     status_changes_for,
 )
+from incident_investigation_agent.services.export import render_markdown
 from incident_investigation_agent.services.queue_wake import notify_queued
 
 router = APIRouter()
@@ -123,6 +128,35 @@ def incident_detail(
     principal: Principal = Depends(get_principal),
 ):
     return _detail(session, _require(session, incident_id, principal))
+
+
+@router.get("/api/incidents/{incident_id}/report.md")
+def export_report(
+    incident_id: uuid.UUID,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+):
+    incident = _require(session, incident_id, principal)
+    body = render_markdown(_detail(session, incident))
+    return Response(content=body, media_type="text/markdown; charset=utf-8")
+
+
+@router.post("/api/incidents/{incident_id}/approvals/{approval_id}/execute")
+def execute_approval(
+    incident_id: uuid.UUID,
+    approval_id: uuid.UUID,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+):
+    """Refuse. A waiting rollback is a record, not a command this product can run."""
+    incident = _require(session, incident_id, principal)
+    row = session.get(Approval, approval_id)
+    if row is None or row.incident_id != incident.id:
+        raise HTTPException(status_code=404, detail="Suggestion not found.")
+    raise HTTPException(
+        status_code=409,
+        detail="This product does not execute a rollback. A person does that outside this case.",
+    )
 
 
 @router.patch("/api/incidents/{incident_id}", response_model=IncidentOut)
@@ -246,7 +280,11 @@ def investigate(
         run.id,
         incident.service,
     )
-    notify_queued(session)
+    if settings.nats_url:
+        enqueue_outbox(session, run.id)
+        request.state.handoff_run_id = run.id
+    else:
+        notify_queued(session)
     return run
 
 
@@ -318,6 +356,28 @@ def _detail(session: Session, incident):
             if row.kind != "gap"
         ],
         "gap": next((row.summary for row in clock if row.kind == "gap"), None),
+        "steps": [
+            {
+                "id": row.id,
+                "run_id": row.run_id,
+                "name": row.name,
+                "arguments": row.arguments,
+                "status": row.status,
+                "error": row.error,
+                "evidence_id": row.evidence_id,
+            }
+            for row in steps_for(session, incident.id)
+        ],
+        "approvals": [
+            {
+                "id": row.id,
+                "run_id": row.run_id,
+                "action": row.action,
+                "target": row.target,
+                "status": row.status,
+            }
+            for row in approvals_for(session, incident.id)
+        ],
         "runs": [
             {
                 "id": run.id,

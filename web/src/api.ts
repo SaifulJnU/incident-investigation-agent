@@ -75,11 +75,31 @@ export interface TimelineEvent {
   evidence_id: string | null;
 }
 
+export interface ToolStep {
+  id: string;
+  run_id: string;
+  name: string;
+  arguments: string;
+  status: "completed" | "failed";
+  error: string;
+  evidence_id: string | null;
+}
+
+export interface Approval {
+  id: string;
+  run_id: string;
+  action: "rollback";
+  target: string;
+  status: "waiting";
+}
+
 export interface IncidentDetail extends Incident {
   evidence: Evidence[];
   hypotheses: Hypothesis[];
   timeline: TimelineEvent[];
   gap: string | null;
+  steps: ToolStep[];
+  approvals: Approval[];
   runs: Run[];
   status_changes: StatusChange[];
 }
@@ -192,6 +212,17 @@ export function addNote(id: string, kind: EvidenceKind, summary: string): Promis
 
 export function investigate(id: string): Promise<Run> {
   return request(`/api/incidents/${id}/investigate`, { method: "POST" });
+}
+
+export async function exportReport(id: string): Promise<string> {
+  const token = readToken();
+  const response = await fetch(`/api/incidents/${id}/report.md`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    throw new Error("Could not export this case.");
+  }
+  return response.text();
 }
 
 export interface AuthConfig {
