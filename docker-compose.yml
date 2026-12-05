@@ -58,8 +58,9 @@ services:
       LOG_DIR: /app/examples/logs
       # Local compose reads CloudWatch on Floci. Production sets APP_ENV=prod and clears AWS_ENDPOINT_URL.
       APP_ENV: local
-      # Two log sources, plus the sample commit and diff when GitHub has no token.
-      CONNECTORS: cloudwatch,local_logs,github
+      # Two log sources, the sample commit and diff when GitHub has no token,
+      # and the sample trace when TRACE_URL is empty.
+      CONNECTORS: cloudwatch,local_logs,github,traces
       # JetStream keeps the handoff until the run finishes. An empty NATS_URL falls back to NOTIFY.
       NATS_URL: nats://nats:4222
       LOG_LEVEL: INFO

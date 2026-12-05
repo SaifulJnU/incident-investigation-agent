@@ -123,12 +123,13 @@ src/incident_investigation_agent/
     datadog.py                   APP_ENV=prod
     loki.py                      APP_ENV=prod
     github.py                    APP_ENV=prod
+    traces.py                    optional, CONNECTORS includes traces
     mcp.py                       optional, CONNECTORS includes mcp
     http_api.py                  optional, CONNECTORS includes http
     registry.py                  the same list, as Strands tools
 ```
 
-A connector is a name plus one or more read-only searches. Built-ins are in the catalog. `http` and `mcp` stay off until `CONNECTORS` names them. `CONNECTOR_MODULE` adds one `Connector` at startup. Gather does not keep a second map. How a company connects a system, and what the worker will not do, is in [connecting](connecting.md).
+A connector is a name plus one or more read-only searches. Built-ins are in the catalog. `http`, `mcp`, and `traces` stay off until `CONNECTORS` names them. `CONNECTOR_MODULE` adds one `Connector` at startup. Gather does not keep a second map. How a company connects a system, and what the worker will not do, is in [connecting](connecting.md).
 
 The same module can also expose `tools_for`. Investigate does not call it. The search function is the path that runs.
 
@@ -136,7 +137,7 @@ The same module can also expose `tools_for`. Investigate does not call it. The s
 
 A call that is still running after `CONNECTOR_TIMEOUT_SECONDS` (15 by default) is recorded as unchecked for that source. CloudWatch, Datadog, Loki, and GitHub use the same limit on the socket. The other sources are kept, and the worker moves on to the note. The run does not stay in progress until `RUN_TIMEOUT_MINUTES`.
 
-A failed run stores `error` with tokens removed. Bearer tokens, GitHub tokens, AWS access key ids, a password written in a URL, and the Datadog, Loki, GitHub, and database secrets from this process are replaced with `[redacted]` before the row is written. CloudWatch applies the same replacement when its client raises, so a failure that is not an HTTP response is not saved raw.
+A failed run stores `error` with tokens removed. Bearer tokens, GitHub tokens, AWS access key ids, a password written in a URL, and the Datadog, Loki, GitHub, trace, and database secrets from this process are replaced with `[redacted]` before the row is written. CloudWatch applies the same replacement when its client raises, so a failure that is not an HTTP response is not saved raw.
 
 The worker writes evidence into this product's database. It does not write back to the company's other systems.
 

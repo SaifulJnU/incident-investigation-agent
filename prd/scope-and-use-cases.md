@@ -29,11 +29,11 @@ Harbor and Co. runs a checkout API. At 14:02 UTC, payments-api 1.42.0 goes out. 
 With the built-in log plugin, the agent searches `examples/logs/checkout-api/api.log` and can find:
 
 ```text
-checkout-api ERROR upstream payments-api status=500 body="card vault timeout"
-payments-api ERROR vault connection timed out host=vault.internal:8443
+checkout-api ERROR upstream payments-api status=500 body="card vault timeout" trace=4f2a9c1e1b0d4a6f
+payments-api ERROR vault connection timed out host=vault.internal:8443 trace=4f2a9c1e1b0d4a6f
 ```
 
-The note should say the leading explanation is a vault timeout after that deploy, name an alternative, and recommend the next check. The engineer marks mitigated if they roll back, and resolved when the error rate is back.
+When `traces` is enabled, that checkout line joins the payments vault span in `examples/traces`. The note should say the leading explanation is a vault timeout after that deploy, name an alternative, and recommend the next check. The engineer marks mitigated if they roll back, and resolved when the error rate is back.
 
 This is the case in the local sample. It works without Datadog or AWS.
 

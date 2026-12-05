@@ -8,7 +8,7 @@ ENDPOINT = "http://floci:4566"
 GROUPS = {
     "/aws/ecs/checkout-api": [
         "checkout-api INFO request POST /checkout status=200 latency_ms=140",
-        'checkout-api ERROR upstream payments-api status=500 body="card vault timeout"',
+        'checkout-api ERROR upstream payments-api status=500 body="card vault timeout" trace=4f2a9c1e1b0d4a6f',
         "checkout-api ERROR request POST /checkout status=500 latency_ms=3010",
     ],
     "/aws/ecs/payments-api": [

@@ -1,0 +1,3 @@
+trace=4f2a9c1e1b0d4a6f span=b22d checkout-api 2026-09-22T14:02:40.080Z ERROR upstream payments-api status=500
+trace=4f2a9c1e1b0d4a6f span=a91c payments-api 2026-09-22T14:02:40.100Z ERROR card vault timeout
+trace=4f2a9c1e1b0d4a6f span=c33e payments-api 2026-09-22T14:03:02.000Z ERROR vault connection timed out host=vault.internal:8443

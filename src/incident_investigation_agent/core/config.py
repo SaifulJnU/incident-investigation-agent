@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # local_logs reads LOG_DIR. Production searches the company systems below.
-# http and mcp stay off until CONNECTORS names them. A company module can add one more.
+# http, mcp, and traces stay off until CONNECTORS names them. A company module can add one more.
 PRODUCTION_CONNECTORS = ("cloudwatch", "datadog", "loki", "github")
 
 
@@ -158,6 +158,9 @@ class Settings:
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     change_dir: Path = Path("examples/changes")
     nats_url: str = ""
+    trace_url: str = ""
+    trace_token: str = ""
+    trace_dir: Path = Path("examples/traces")
 
     @property
     def token_audience(self) -> str:
@@ -287,4 +290,12 @@ class Settings:
             max_related_services=_int_env("MAX_RELATED_SERVICES", 4, 1, 8),
             max_connector_calls=_int_env("MAX_CONNECTOR_CALLS", 48, 1, 400),
             nats_url=_env("NATS_URL", ""),
+            trace_url=_env("TRACE_URL", "").rstrip("/"),
+            trace_token=_env("TRACE_TOKEN", ""),
+            trace_dir=Path(
+                _env(
+                    "TRACE_DIR",
+                    str(Path(_env("LOG_DIR", "examples/logs")).parent / "traces"),
+                )
+            ),
         )

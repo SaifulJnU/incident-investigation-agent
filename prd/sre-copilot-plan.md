@@ -12,9 +12,9 @@ Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 21 | The behavior is in this repository and is what a run does today |
+| Done | 22 | The behavior is in this repository and is what a run does today |
 | Partial | 8 | A weaker version exists. The spec's version is still to build |
-| Not started | 6 | No implementation |
+| Not started | 5 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
 
 Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline and one computed gap. Phase C hands the run to JetStream and resumes finished tool calls. Evaluation is still open.
@@ -41,6 +41,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | Production login is OIDC. Access is the services on the token, plus an admin role | `infrastructure/auth.py` |
 | Model plug: Ollama, Amazon Bedrock, and OpenRouter for this laptop | `infrastructure/llm.py` |
 | Connectors exist for CloudWatch, Datadog logs, one Datadog metric, Loki, GitHub commits, one capped commit diff, local files, one HTTP search, and one MCP search | `infrastructure/connectors/` |
+| A trace id is read, and a log line that contains one is joined to its span. Local files are used when `TRACE_URL` is empty | `infrastructure/connectors/traces.py`, `examples/traces` |
 | Tool timestamps become UTC timeline events. The gap between a commit and the first error after it is computed, and a different gap is dropped from the note | `timeline_events`, `services/timeline.py` |
 | React console: sign-in, case list, case sheet, Investigate, evidence, status | `web/src` |
 | Local stack, migrations, tests on GitHub Actions, and Prometheus text at `/metrics` | Compose, Alembic, `.github/workflows/tests.yml` |
@@ -57,17 +58,16 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 | Service relationships | The case names related services the caller may read. `payments-api` has a sample log | No dependency map. Do not infer one from service names |
 | Audit | Status changes record actor and time. Tool steps record the name, arguments, status, and error | The model transcript is still not stored |
 | Rate limits | The queue returns 429 when it is full | Upstream Datadog, Loki, and GitHub limits are not handled |
-| The 02:15 scenario | The sample log, the payments log, the commit, the diff hunk, and the computed gap are in the local files and on the timeline | The same run does not also show a metric and a trace |
+| The 02:15 scenario | The sample log, the payments log, the commit, the diff hunk, the computed gap, and a trace join are in the local files | The same run does not also show a metric |
 | Evaluation | Twenty labeled incidents, a scorer, and a local-file check. On 4 December 2026 that check printed cause 0.00, evidence 0.97, tools 1.00, finish 1.00, unsupported 0. Cause is 0 because no model wrote a note | A live model run is not published. Those figures are the sample files, not a model accuracy |
 
 ## What is not started
 
-1. Traces. No connector reads a trace id or joins a log line to a span.
-2. Schema validation of the report. Invalid model text is stored as a note, or the run fails when the note is empty. Hypothesis rows are validated. The note itself is still prose.
-3. Separate screens for overview, live steps, and an evidence explorer. The case sheet now shows hypotheses, the timeline, the step list, and a Markdown export.
-4. OpenTelemetry spans for the investigation itself.
-5. Kubernetes.
-6. Cost per run.
+1. Schema validation of the report. Invalid model text is stored as a note, or the run fails when the note is empty. Hypothesis rows are validated. The note itself is still prose.
+2. Separate screens for overview, live steps, and an evidence explorer. The case sheet now shows hypotheses, the timeline, the step list, and a Markdown export.
+3. OpenTelemetry spans for the investigation itself.
+4. Kubernetes.
+5. Cost per run.
 
 ## What this repository should not add next
 
@@ -177,7 +177,7 @@ Done when the evaluation command prints those scores for the twenty cases, and t
 
 Accurate today:
 
-"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
+"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. When traces are enabled, it reads a trace id and joins a log line to a span. Local files are used when TRACE_URL is empty. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
 
 Not accurate today:
 

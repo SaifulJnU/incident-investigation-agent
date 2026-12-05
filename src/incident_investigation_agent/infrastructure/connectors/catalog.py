@@ -177,6 +177,20 @@ def _builtins() -> tuple[Connector, ...]:
             _tools("github"),
         ),
         Connector(
+            "traces",
+            "Traces",
+            (
+                Search(
+                    "read_trace",
+                    "timeline",
+                    "Trace read failed",
+                    _word("traces", "read_trace", timed=False),
+                    words=False,
+                ),
+            ),
+            _tools("traces"),
+        ),
+        Connector(
             "mcp",
             "MCP",
             (

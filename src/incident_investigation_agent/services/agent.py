@@ -47,6 +47,7 @@ These sources are different questions. Use each listed source before you decide 
 Read logs from every log source. One source being empty does not settle the others.
 When a change source is listed, read recent changes before you name a cause.
 When a metric source is listed, read it before you describe the impact.
+When a trace source is listed, pass a trace id or a log line that contains one. The result names the span that line joins.
 When another service is on this case, read that service too. Its logs or its deploy can explain this one.
 After a line names a version, a status code, a host, or a sharper error, look that up if you have not already.
 Stop when each listed source has been used for the question in the brief, or when a tool says this run reached its search limit.
@@ -99,6 +100,12 @@ def source_lines(settings: Settings) -> tuple[str, ...]:
             if search.label in seen:
                 continue
             seen.add(search.label)
+            if search.label == "read_trace":
+                lines.append(
+                    f"- {search.label}: {connector.title}, one trace. "
+                    "Pass a trace id or a log line that contains one. This is not a log search."
+                )
+                continue
             kind = _KIND.get(search.kind, "a read-only fact.")
             lines.append(f"- {search.label}: {connector.title}, {kind}")
     return tuple(lines)
@@ -223,6 +230,8 @@ def _search_tool(
     if search.repeats:
         if search.label == "read_commit_diff":
             chosen.__doc__ += "    query: The commit sha. Read-only.\n"
+        elif search.label == "read_trace":
+            chosen.__doc__ += "    query: A trace id, or a log line that contains trace=<id>.\n"
         else:
             chosen.__doc__ += "    query: A short word, status code, or version.\n"
     return tool(chosen)

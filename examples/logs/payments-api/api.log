@@ -1,3 +1,3 @@
 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0
-2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443
+2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443 trace=4f2a9c1e1b0d4a6f
 2026-09-22T14:03:20Z payments-api ERROR database connection timed out pool=2

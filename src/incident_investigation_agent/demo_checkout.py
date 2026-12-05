@@ -96,7 +96,7 @@ class CheckoutHandler(BaseHTTPRequestHandler):
         self._html(200, page)
 
     def _checkout(self) -> None:
-        first = 'checkout-api ERROR upstream payments-api status=500 body="card vault timeout"'
+        first = 'checkout-api ERROR upstream payments-api status=500 body="card vault timeout" trace=4f2a9c1e1b0d4a6f'
         second = "checkout-api ERROR request POST /checkout status=500 latency_ms=3010"
         writer.emit(first)
         writer.emit(second)

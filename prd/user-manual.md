@@ -40,7 +40,7 @@ Use another pulled model by starting compose with `OLLAMA_MODEL` set to that tag
 
 ### Walk through the sample
 
-The image includes `examples/logs/checkout-api/api.log`. That file is the only system a checkout case can search. A person must sign in first. Local compose accepts username `oncall` with password `oncall-local`.
+The image includes `examples/logs/checkout-api/api.log` and a trace for that timeout under `examples/traces`. Local compose reads the trace when `TRACE_URL` is empty. A person must sign in first. Local compose accepts username `oncall` with password `oncall-local`.
 
 1. Sign in as `oncall`. On the console, choose **Use the checkout sample**. That only fills the form.
 2. Choose **Open case**. The case is stored in Postgres.
