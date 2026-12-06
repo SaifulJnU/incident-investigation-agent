@@ -12,9 +12,9 @@ Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 22 | The behavior is in this repository and is what a run does today |
+| Done | 23 | The behavior is in this repository and is what a run does today |
 | Partial | 8 | A weaker version exists. The spec's version is still to build |
-| Not started | 5 | No implementation |
+| Not started | 4 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
 
 Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline and one computed gap. Phase C hands the run to JetStream and resumes finished tool calls. Evaluation is still open.
@@ -42,6 +42,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | Model plug: Ollama, Amazon Bedrock, and OpenRouter for this laptop | `infrastructure/llm.py` |
 | Connectors exist for CloudWatch, Datadog logs, one Datadog metric, Loki, GitHub commits, one capped commit diff, local files, one HTTP search, and one MCP search | `infrastructure/connectors/` |
 | A trace id is read, and a log line that contains one is joined to its span. Local files are used when `TRACE_URL` is empty | `infrastructure/connectors/traces.py`, `examples/traces` |
+| The last step of a run returns a report object. A leading cause without an evidence id is rejected. Invalid text is still stored as the note, and an empty note fails the run | `services/report.py` |
 | Tool timestamps become UTC timeline events. The gap between a commit and the first error after it is computed, and a different gap is dropped from the note | `timeline_events`, `services/timeline.py` |
 | React console: sign-in, case list, case sheet, Investigate, evidence, status | `web/src` |
 | Local stack, migrations, tests on GitHub Actions, and Prometheus text at `/metrics` | Compose, Alembic, `.github/workflows/tests.yml` |
@@ -63,11 +64,10 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 
 ## What is not started
 
-1. Schema validation of the report. Invalid model text is stored as a note, or the run fails when the note is empty. Hypothesis rows are validated. The note itself is still prose.
-2. Separate screens for overview, live steps, and an evidence explorer. The case sheet now shows hypotheses, the timeline, the step list, and a Markdown export.
-3. OpenTelemetry spans for the investigation itself.
-4. Kubernetes.
-5. Cost per run.
+1. Separate screens for overview, live steps, and an evidence explorer. The case sheet now shows hypotheses, the timeline, the step list, and a Markdown export.
+2. OpenTelemetry spans for the investigation itself.
+3. Kubernetes.
+4. Cost per run.
 
 ## What this repository should not add next
 
@@ -177,7 +177,7 @@ Done when the evaluation command prints those scores for the twenty cases, and t
 
 Accurate today:
 
-"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. When traces are enabled, it reads a trace id and joins a log line to a span. Local files are used when TRACE_URL is empty. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
+"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. The last step returns a report object, and a leading cause without an evidence id is rejected. Invalid model text is still stored as the note. When traces are enabled, it reads a trace id and joins a log line to a span. Local files are used when TRACE_URL is empty. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
 
 Not accurate today:
 

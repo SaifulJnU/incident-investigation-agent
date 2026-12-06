@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from strands import Agent, tool
+from strands.types.exceptions import StructuredOutputException
 
 from incident_investigation_agent.core.config import Settings, enabled_connectors
 from incident_investigation_agent.domain.evidence import EVIDENCE_KINDS, EvidenceStore
@@ -16,7 +17,7 @@ from incident_investigation_agent.infrastructure.connectors.catalog import Searc
 from incident_investigation_agent.infrastructure.llm import build_model
 from incident_investigation_agent.infrastructure.redact import configured_secrets, redact
 from incident_investigation_agent.services.gather import FINDING_TEXT_LIMIT, LINE_CAP
-from incident_investigation_agent.services.report import message_text
+from incident_investigation_agent.services.report import InvestigationReport, note_from_result
 from incident_investigation_agent.services.retry import call_with_retry
 from incident_investigation_agent.services.steps import argument_key, current_steps
 from incident_investigation_agent.services.timeline import events_from, gap_sentence
@@ -53,8 +54,9 @@ After a line names a version, a status code, a host, or a sharper error, look th
 Stop when each listed source has been used for the question in the brief, or when a tool says this run reached its search limit.
 You can only read. You cannot restart, roll back, deploy, commit, or push.
 
-A tool result ends with an evidence id. Put that id on the Leading cause line and on the Alternative line when that result supports the sentence.
+A tool result ends with an evidence id. Put that id on the leading cause, and on the alternative when that result supports the sentence.
 Cite only an evidence id a tool returned. A cause with no evidence id has to say the evidence is missing.
+Your last step returns the investigation report. The leading cause needs an evidence id. A report without one is rejected, and the labeled lines are stored instead. An empty note fails the run.
 When a commit sha is listed, read that commit's diff and pass the sha as the query.
 When a computed gap sentence is given, quote that sentence. Do not write a different gap.
 Do not say the cause is confirmed.
@@ -144,6 +146,44 @@ def search_tools(
     return tools
 
 
+_REPORT_PROMPT = (
+    "Format the note as the investigation report. "
+    "The leading cause needs an evidence id a tool returned."
+)
+
+
+def _ask(agent: Agent, prompt: str) -> str:
+    """One turn. The last step is the report object. Rejected text is kept as the note."""
+    try:
+        result = agent(
+            prompt,
+            structured_output_model=InvestigationReport,
+            structured_output_prompt=_REPORT_PROMPT,
+        )
+    except StructuredOutputException:
+        text = _last_assistant_text(agent)
+        if not text.strip():
+            raise RuntimeError("The model returned an empty note.") from None
+        return text
+    return note_from_result(result)
+
+
+def _last_assistant_text(agent: Agent) -> str:
+    messages = getattr(agent, "messages", None) or []
+    for message in reversed(messages):
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        content = message.get("content") or []
+        parts = [
+            str(block.get("text", "")).strip()
+            for block in content
+            if isinstance(block, dict) and str(block.get("text", "")).strip()
+        ]
+        if parts:
+            return "\n".join(parts)
+    return ""
+
+
 def investigate_case(
     settings: Settings,
     store: EvidenceStore,
@@ -163,20 +203,21 @@ def investigate_case(
         callback_handler=None,
         load_tools_from_directory=False,
     )
-    result = agent(prompt)
+    result = _ask(agent, prompt)
     if tools and budget.used == 0:
-        result = agent(NUDGE)
+        result = _ask(agent, NUDGE)
     gap = uncovered(store, services, settings)
     if gap and budget.used < budget.limit:
-        result = agent(gap)
+        result = _ask(agent, gap)
     sentence = gap_sentence(events_from(store.list()))
     if sentence:
-        result = agent(
+        result = _ask(
+            agent,
             "The gap below is computed from the evidence timestamps. "
             f"Quote it if you mention a gap: {sentence} "
-            "Do not state a different gap. Revise the note."
+            "Do not state a different gap. Revise the note.",
         )
-    return message_text(result)
+    return result
 
 
 def uncovered(store: EvidenceStore, services: tuple[str, ...], settings: Settings) -> str | None:

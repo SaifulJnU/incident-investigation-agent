@@ -27,6 +27,7 @@ def test_the_prompt_names_the_services_and_the_sources():
     assert "every log source" in text
     assert "You can only read." in text
     assert "evidence id" in text
+    assert "last step" in text
     assert "computed gap" in text
 
 
@@ -88,8 +89,8 @@ def test_a_note_without_a_search_is_asked_once_to_search(monkeypatch, tmp_path):
     prompts = []
 
     class FakeAgent:
-        def __call__(self, prompt):
-            prompts.append(prompt)
+        def __call__(self, prompt, **kwargs):
+            prompts.append((prompt, kwargs.get("structured_output_model")))
             return "Impact: unknown."
 
     monkeypatch.setattr(
@@ -103,7 +104,8 @@ def test_a_note_without_a_search_is_asked_once_to_search(monkeypatch, tmp_path):
         "checkout-api",
     )
     assert note == "Impact: unknown."
-    assert prompts[1] == NUDGE
+    assert prompts[1][0] == NUDGE
+    assert prompts[0][1].__name__ == "InvestigationReport"
 
 
 def _settings(log_dir: Path, **overrides) -> Settings:
