@@ -44,8 +44,8 @@ The image includes `examples/logs/checkout-api/api.log` and a trace for that tim
 
 1. Sign in as `oncall`. On the console, choose **Use the checkout sample**. That only fills the form.
 2. Choose **Open case**. The case is stored in Postgres.
-3. Choose **Investigate**. The page polls until the run is completed or failed.
-4. Read the incident note. A useful run quotes something that is in `api.log` and was not in the form, such as `card vault timeout`.
+3. Choose **Investigate**. Overview polls until the run is completed or failed. **Steps** lists each tool call while that run is going.
+4. Read the incident note on **Overview**. **Evidence** lists the stored lines and the timeline, and can filter them. A useful run quotes something that is in `api.log` and was not in the form, such as `card vault timeout`.
 5. Choose **Mark mitigated** when the immediate harm has stopped, then **Mark resolved** when the case is done. Investigate stays disabled after resolved.
 
 **Add a note** writes a fact you already know. It does not call the model. Kind chooses where it appears: timeline, hypotheses, or log lines.

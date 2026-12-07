@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { createContext, useContext, useEffect, useState, type FormEvent } from "react";
+import { Link, NavLink, Outlet, useParams } from "react-router-dom";
 import {
   addNote,
   exportReport,
@@ -44,7 +44,34 @@ const KIND_LABEL: Record<EvidenceKind, string> = {
   hypothesis: "Hypothesis",
 };
 
-export function IncidentSheet() {
+type CaseState = {
+  id: string;
+  detail: IncidentDetail;
+  now: number;
+  busy: boolean;
+  error: string | null;
+  note: string;
+  kind: EvidenceKind;
+  setNote: (value: string) => void;
+  setKind: (value: EvidenceKind) => void;
+  running: boolean;
+  onExport: () => void;
+  onInvestigate: () => void;
+  mark: (status: CaseStatus) => void;
+  onNote: (event: FormEvent) => void;
+};
+
+const CaseData = createContext<CaseState | null>(null);
+
+function useCase(): CaseState {
+  const value = useContext(CaseData);
+  if (!value) {
+    throw new Error("Case screens render inside the case frame.");
+  }
+  return value;
+}
+
+export function CaseFrame() {
   const { id = "" } = useParams();
   const [detail, setDetail] = useState<IncidentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,7 +139,6 @@ export function IncidentSheet() {
   }
 
   const running = detail.runs.some((run) => run.status === "queued" || run.status === "running");
-  const clock = caseClock(detail);
 
   async function refresh() {
     setDetail(await getIncident(id));
@@ -247,14 +273,55 @@ export function IncidentSheet() {
         ) : null}
       </dl>
       <p className="summary">{detail.summary}</p>
+      <nav className="screens" aria-label="Case">
+        <NavLink end to={`/incidents/${id}`}>
+          Overview
+        </NavLink>
+        <NavLink to={`/incidents/${id}/steps`}>Steps</NavLink>
+        <NavLink to={`/incidents/${id}/evidence`}>Evidence</NavLink>
+      </nav>
+      {error ? (
+        <p className="problem" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <CaseData.Provider
+        value={{
+          id,
+          detail,
+          now,
+          busy,
+          error,
+          note,
+          kind,
+          setNote,
+          setKind,
+          running,
+          onExport,
+          onInvestigate,
+          mark,
+          onNote,
+        }}
+      >
+        <Outlet />
+      </CaseData.Provider>
+    </main>
+  );
+}
+
+export function CaseOverview() {
+  const { detail, now, busy, note, kind, setNote, setKind, running, onExport, onInvestigate, mark, onNote } = useCase();
+  const firstNote = [...detail.runs].reverse().find((run) => run.status === "completed");
+  const noteTime = firstNote ? timeTaken(firstNote.started_at, firstNote.finished_at) : "";
+  const earlier = detail.runs.slice(1).filter((run) => run.report || run.error);
+  return (
+    <>
       <section className="brief">
         <h2>Incident note</h2>
         {detail.runs.length === 0 ? (
           <p className="quiet">No investigation yet. Investigate to write the note.</p>
         ) : (
-          <>
-            <RunRecord run={detail.runs[0]} now={now} showTaken={!noteTime} />
-          </>
+          <RunRecord run={detail.runs[0]} now={now} showTaken={!noteTime} />
         )}
       </section>
       <div className="actions">
@@ -281,38 +348,36 @@ export function IncidentSheet() {
           Export Markdown
         </button>
       </div>
-      {error ? (
-        <p className="problem" role="alert">
-          {error}
-        </p>
+      {detail.gap ? (
+        <section className="screen">
+          <h2>Gap</h2>
+          <p className="report">{readable(detail.gap)}</p>
+        </section>
       ) : null}
-      <section className="record">
-        <h2>Record</h2>
-        {clock.length === 0 ? (
-          <p className="quiet">Nothing recorded yet.</p>
-        ) : (
+      <Hypotheses detail={detail} />
+      <Approvals detail={detail} />
+      {earlier.length > 0 ? (
+        <section className="screen">
+          <h2>Earlier notes</h2>
+          {earlier.map((run) => (
+            <RunRecord key={run.id} run={run} now={now} />
+          ))}
+        </section>
+      ) : null}
+      {detail.status_changes.length > 0 ? (
+        <section className="screen">
+          <h2>Status</h2>
           <ol className="timeline">
-            {clock.map((entry) => (
-              <li key={entry.id}>
-                <span className="kind">{entry.label}</span>
-                <time dateTime={entry.at}>{formatWhen(entry.at)}</time>
-                {entry.body ? <p className={entry.mono ? "log-body" : undefined}>{entry.body}</p> : null}
-                {entry.error ? (
-                  <p className="problem" role="alert">
-                    {entry.error}
-                  </p>
-                ) : null}
-                {entry.report ? <div className="report">{readable(entry.report)}</div> : null}
-                {entry.meta ? <p className="quiet">{entry.meta}</p> : null}
+            {detail.status_changes.map((change) => (
+              <li key={change.id}>
+                <span className="kind">{STATUS_LABEL[change.to_status]}</span>
+                <time dateTime={change.changed_at}>{formatWhen(change.changed_at)}</time>
+                <p className="quiet">{who(change.actor_name, change.actor)}</p>
               </li>
             ))}
           </ol>
-        )}
-      </section>
-      <Clock detail={detail} />
-      <Steps detail={detail} />
-      <Approvals detail={detail} />
-      <Hypotheses detail={detail} />
+        </section>
+      ) : null}
       <form onSubmit={onNote} className="intake note-form">
         <h2>Add a note</h2>
         <label>
@@ -333,99 +398,143 @@ export function IncidentSheet() {
           Add note
         </button>
       </form>
-    </main>
+    </>
   );
 }
 
-type ClockEntry = {
-  id: string;
-  at: string;
-  label: string;
-  body: string;
-  meta: string;
-  mono: boolean;
-  report: string;
-  error: string;
-  order: number;
-};
-
-function caseClock(detail: IncidentDetail): ClockEntry[] {
-  const latestId = detail.runs[0]?.id ?? "";
-  const entries: ClockEntry[] = [];
-  for (const change of detail.status_changes) {
-    entries.push({
-      id: `status-${change.id}`,
-      at: change.changed_at,
-      label: STATUS_LABEL[change.to_status],
-      body: "",
-      meta: who(change.actor_name, change.actor),
-      mono: false,
-      report: "",
-      error: "",
-      order: 0,
-    });
-  }
-  for (const item of detail.evidence) {
-    entries.push({
-      id: `evidence-${item.id}`,
-      at: item.recorded_at,
-      label: KIND_LABEL[item.kind],
-      body: item.summary,
-      meta: [item.source, item.observed_at ? `Observed ${formatWhen(item.observed_at)}` : ""]
-        .filter(Boolean)
-        .join(" · "),
-      mono: item.kind === "log",
-      report: "",
-      error: "",
-      order: 1,
-    });
-  }
-  for (const run of detail.runs) {
-    const taken = timeTaken(run.started_at, run.finished_at);
-    const person = who(run.requested_by_name, run.requested_by);
-    const model = run.provider ? `${run.provider} ${run.model_name}`.trim() : "";
-    const bits = [person, model, taken].filter(Boolean);
-    entries.push({
-      id: `run-${run.id}`,
-      at: run.finished_at || run.started_at || run.created_at,
-      label: runLabel(run),
-      body: "",
-      meta: bits.join(", "),
-      mono: false,
-      report: run.id === latestId ? "" : readable(run.report || ""),
-      error: run.error || "",
-      order: 2,
-    });
-  }
-  return entries.sort((left, right) => {
-    const delta = new Date(left.at).getTime() - new Date(right.at).getTime();
-    if (delta !== 0 && !Number.isNaN(delta)) {
-      return delta;
-    }
-    return left.order - right.order;
-  });
-}
-
-function Steps({ detail }: { detail: IncidentDetail }) {
+export function CaseSteps() {
+  const { id, detail, now, running } = useCase();
   const rows = detail.steps ?? [];
-  if (rows.length === 0) {
-    return null;
-  }
+  const live = detail.runs.find((run) => run.status === "queued" || run.status === "running");
+  const runningFor = live?.started_at ? elapsed(live.started_at, now) : "";
   return (
-    <section className="hypotheses">
+    <section className="screen">
       <h2>Steps</h2>
-      <ol className="timeline">
-        {rows.map((step) => (
-          <li key={step.id}>
-            <span className="kind">{step.status === "failed" ? "Failed" : "Done"}</span>
-            <p>{step.name}</p>
-            <p className="quiet">{step.arguments}</p>
-            {step.error ? <p className="problem">{step.error}</p> : null}
-          </li>
-        ))}
-      </ol>
+      {live ? (
+        <p>
+          This run is {live.status}
+          {runningFor ? ` and has been going for ${runningFor}` : ""}. The list updates while it runs.
+        </p>
+      ) : (
+        <p className="quiet">Each tool call, in the order it finished.</p>
+      )}
+      {rows.length === 0 ? (
+        <p className="quiet">{running ? "No tool call has finished yet." : "No tool calls on this case."}</p>
+      ) : (
+        <ol className="timeline">
+          {rows.map((step, index) => (
+            <li key={step.id}>
+              <span className="kind">{step.status === "failed" ? "Failed" : "Done"}</span>
+              <p>
+                {index + 1}. {step.name}
+              </p>
+              {step.arguments ? <p className="quiet">{step.arguments}</p> : null}
+              {step.error ? <p className="problem">{step.error}</p> : null}
+              {step.evidence_id ? (
+                <p>
+                  <Link to={`/incidents/${id}/evidence#evidence-${step.evidence_id}`}>Open the evidence</Link>
+                </p>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   );
+}
+
+export function CaseEvidence() {
+  const { detail } = useCase();
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<EvidenceKind | "all">("all");
+  const cited = citedBy(detail);
+  useEffect(() => {
+    const hash = window.location.hash.replace(/^#/, "");
+    if (!hash) {
+      return;
+    }
+    document.getElementById(hash)?.scrollIntoView({ block: "nearest" });
+  }, [detail.evidence]);
+  const needle = query.trim().toLowerCase();
+  const rows = [...detail.evidence]
+    .filter((item) => kind === "all" || item.kind === kind)
+    .filter((item) => {
+      if (!needle) {
+        return true;
+      }
+      return `${item.summary} ${item.source}`.toLowerCase().includes(needle);
+    })
+    .sort((left, right) => {
+      const leftAt = left.observed_at || left.recorded_at;
+      const rightAt = right.observed_at || right.recorded_at;
+      return new Date(leftAt).getTime() - new Date(rightAt).getTime();
+    });
+  return (
+    <>
+      <section className="screen">
+        <h2>Evidence</h2>
+        <p className="quiet">
+          {detail.evidence.length === 0
+            ? "Nothing is stored yet."
+            : `${rows.length} of ${detail.evidence.length} shown.`}
+        </p>
+        <div className="filters" role="group" aria-label="Kind">
+          <button type="button" className="filter" aria-pressed={kind === "all"} onClick={() => setKind("all")}>
+            All
+          </button>
+          {NOTE_KINDS.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              className="filter"
+              aria-pressed={kind === item.value}
+              onClick={() => setKind(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div className="intake find">
+          <label>
+            Find
+            <input value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+        </div>
+        {detail.evidence.length > 0 && rows.length === 0 ? (
+          <p className="quiet">No evidence matches that filter.</p>
+        ) : (
+          <ol className="timeline">
+            {rows.map((item) => (
+              <li key={item.id} id={`evidence-${item.id}`}>
+                <span className="kind">{KIND_LABEL[item.kind]}</span>
+                <time dateTime={item.observed_at || item.recorded_at}>
+                  {formatWhen(item.observed_at || item.recorded_at)}
+                </time>
+                <p className="quiet">
+                  {item.source}
+                  {cited.get(item.id) ? ` · ${cited.get(item.id)}` : ""}
+                </p>
+                <p className={item.kind === "log" ? "log-body" : undefined}>{item.summary}</p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+      <Clock detail={detail} />
+    </>
+  );
+}
+
+function citedBy(detail: IncidentDetail): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const row of detail.hypotheses ?? []) {
+    const name = row.role === "alternative" ? "Cited by the alternative" : "Cited by the hypothesis";
+    for (const evidenceId of row.evidence_ids) {
+      const prior = map.get(evidenceId);
+      map.set(evidenceId, prior && prior !== name ? `${prior}. ${name}` : name);
+    }
+  }
+  return map;
 }
 
 function Approvals({ detail }: { detail: IncidentDetail }) {
@@ -519,19 +628,6 @@ function HypothesisCard({
       ) : null}
     </article>
   );
-}
-
-function runLabel(run: Run): string {
-  if (run.status === "completed") {
-    return "Incident note";
-  }
-  if (run.status === "failed") {
-    return "Investigation failed";
-  }
-  if (run.status === "running") {
-    return "Investigation running";
-  }
-  return "Investigation queued";
 }
 
 function RunRecord({ run, now, showTaken = true }: { run: Run; now: number; showTaken?: boolean }) {

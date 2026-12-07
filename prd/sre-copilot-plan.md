@@ -12,9 +12,9 @@ Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 23 | The behavior is in this repository and is what a run does today |
+| Done | 24 | The behavior is in this repository and is what a run does today |
 | Partial | 8 | A weaker version exists. The spec's version is still to build |
-| Not started | 4 | No implementation |
+| Not started | 3 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
 
 Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline and one computed gap. Phase C hands the run to JetStream and resumes finished tool calls. Evaluation is still open.
@@ -43,6 +43,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | Connectors exist for CloudWatch, Datadog logs, one Datadog metric, Loki, GitHub commits, one capped commit diff, local files, one HTTP search, and one MCP search | `infrastructure/connectors/` |
 | A trace id is read, and a log line that contains one is joined to its span. Local files are used when `TRACE_URL` is empty | `infrastructure/connectors/traces.py`, `examples/traces` |
 | The last step of a run returns a report object. A leading cause without an evidence id is rejected. Invalid text is still stored as the note, and an empty note fails the run | `services/report.py` |
+| A case has three screens: Overview, Steps, and Evidence. Steps updates while a run is going. Evidence can be filtered, and a step can open the row it stored | `web/src/IncidentSheet.tsx` |
 | Tool timestamps become UTC timeline events. The gap between a commit and the first error after it is computed, and a different gap is dropped from the note | `timeline_events`, `services/timeline.py` |
 | React console: sign-in, case list, case sheet, Investigate, evidence, status | `web/src` |
 | Local stack, migrations, tests on GitHub Actions, and Prometheus text at `/metrics` | Compose, Alembic, `.github/workflows/tests.yml` |
@@ -64,10 +65,9 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 
 ## What is not started
 
-1. Separate screens for overview, live steps, and an evidence explorer. The case sheet now shows hypotheses, the timeline, the step list, and a Markdown export.
-2. OpenTelemetry spans for the investigation itself.
-3. Kubernetes.
-4. Cost per run.
+1. OpenTelemetry spans for the investigation itself.
+2. Kubernetes.
+3. Cost per run.
 
 ## What this repository should not add next
 
@@ -105,7 +105,7 @@ New work has a place without a new service:
 | NATS handoff | `infrastructure/nats.py` publishes from an outbox table. The worker pulls a JetStream consumer. Compose adds a `nats` service. Unit tests keep working when NATS is unset |
 | Report schema | The agent's last step returns the hypothesis object. Pydantic rejects a missing evidence id. `keep_note` still runs on the text |
 | Evaluation | `tests/eval/` with fixtures and a script. It does not run in the request path |
-| Screens | New sections on the case sheet first. A separate route only when the sheet is too large |
+| Screens | Overview, Steps, and Evidence are routes on the case. Overview keeps the note, the hypotheses, and the gap |
 
 `services/gather.py` is the older fixed word search. Investigate no longer uses it. Leave it until the tests that describe connector behavior have a new home. Do not build the new loop on top of it.
 

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { AuthCallback, RequireSignIn, installUnauthorizedRedirect, signOut, useCaller } from "./auth";
 import { IncidentList } from "./IncidentList";
-import { IncidentSheet } from "./IncidentSheet";
+import { CaseEvidence, CaseFrame, CaseOverview, CaseSteps } from "./IncidentSheet";
 import "./styles.css";
 
 function Shell() {
@@ -28,7 +28,11 @@ function Shell() {
       <div className="page">
         <Routes>
           <Route path="/" element={<IncidentList />} />
-          <Route path="/incidents/:id" element={<IncidentSheet />} />
+          <Route path="/incidents/:id" element={<CaseFrame />}>
+            <Route index element={<CaseOverview />} />
+            <Route path="steps" element={<CaseSteps />} />
+            <Route path="evidence" element={<CaseEvidence />} />
+          </Route>
         </Routes>
       </div>
     </div>
