@@ -434,7 +434,7 @@ Company A and Company B run the same images. Each has its own PostgreSQL databas
 | Concern | Where it lives |
 | --- | --- |
 | Log files, metrics, commits | Company systems, reached by tools. Not replicated here |
-| Model transcript and tool-call trace | Not persisted. Only `report` and evidence rows are kept |
+| Model transcript and tool-call trace | Not persisted. Only `report` and evidence rows are kept. An OpenTelemetry span for the run is exported when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. It carries the ids, not the note |
 | A history of every status edit | `status_changes`. `opened_by`, `mitigated_by`, and `resolved_by` still store the latest actor |
 | Approval before a write to GitHub, Kubernetes, or Datadog | Not in this schema. Those writes are out of product scope |
 | Multi-tenant company id | Out of scope. One deployment, one database |

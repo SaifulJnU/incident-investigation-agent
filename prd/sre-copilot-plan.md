@@ -12,9 +12,9 @@ Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 24 | The behavior is in this repository and is what a run does today |
+| Done | 25 | The behavior is in this repository and is what a run does today |
 | Partial | 8 | A weaker version exists. The spec's version is still to build |
-| Not started | 3 | No implementation |
+| Not started | 2 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
 
 Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline and one computed gap. Phase C hands the run to JetStream and resumes finished tool calls. Evaluation is still open.
@@ -44,6 +44,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | A trace id is read, and a log line that contains one is joined to its span. Local files are used when `TRACE_URL` is empty | `infrastructure/connectors/traces.py`, `examples/traces` |
 | The last step of a run returns a report object. A leading cause without an evidence id is rejected. Invalid text is still stored as the note, and an empty note fails the run | `services/report.py` |
 | A case has three screens: Overview, Steps, and Evidence. Steps updates while a run is going. Evidence can be filtered, and a step can open the row it stored | `web/src/IncidentSheet.tsx` |
+| An investigation is one OpenTelemetry span. Each tool call and each model turn is a child. The span carries the case id, the run id, the owning service, the tool name, and the status. It does not carry the query, the note, or a secret. Spans are exported when `OTEL_EXPORTER_OTLP_ENDPOINT` is set | `core/tracing.py` |
 | Tool timestamps become UTC timeline events. The gap between a commit and the first error after it is computed, and a different gap is dropped from the note | `timeline_events`, `services/timeline.py` |
 | React console: sign-in, case list, case sheet, Investigate, evidence, status | `web/src` |
 | Local stack, migrations, tests on GitHub Actions, and Prometheus text at `/metrics` | Compose, Alembic, `.github/workflows/tests.yml` |
@@ -65,9 +66,8 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 
 ## What is not started
 
-1. OpenTelemetry spans for the investigation itself.
-2. Kubernetes.
-3. Cost per run.
+1. Kubernetes.
+2. Cost per run.
 
 ## What this repository should not add next
 
@@ -177,7 +177,7 @@ Done when the evaluation command prints those scores for the twenty cases, and t
 
 Accurate today:
 
-"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. The last step returns a report object, and a leading cause without an evidence id is rejected. Invalid model text is still stored as the note. When traces are enabled, it reads a trace id and joins a log line to a span. Local files are used when TRACE_URL is empty. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
+"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. The last step returns a report object, and a leading cause without an evidence id is rejected. Invalid model text is still stored as the note. When traces are enabled, it reads a trace id and joins a log line to a span. Local files are used when TRACE_URL is empty. Each investigation is an OpenTelemetry span. A tool call and a model turn are child spans. The query and the note stay off the span. Spans are exported when OTEL_EXPORTER_OTLP_ENDPOINT is set. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
 
 Not accurate today:
 

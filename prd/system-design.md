@@ -82,6 +82,8 @@ sequenceDiagram
 
 Worker lines written while that run is in progress end with `case=<incident id> run=<run id>`. A connector call on another thread keeps the same pair. `worker ready` does not, because no run is in progress.
 
+The same run is one OpenTelemetry span, `investigation`. A tool call is a child span `tool`. A model turn is a child span `model`. The investigation span has `case.id`, `run.id`, and `incident.service`. A tool span has `tool.name` and `tool.status`. A model span has `model.provider`. Nothing else from the case is on the span. The worker exports those spans when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The collector is not part of this repository.
+
 The text sent to the model is not the title alone. The worker builds it from the case:
 
 ```text

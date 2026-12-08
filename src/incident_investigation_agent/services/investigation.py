@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from incident_investigation_agent.core.config import Settings
 from incident_investigation_agent.core.logging import bind_investigation
+from incident_investigation_agent.core.tracing import fail_span, inside_span, investigation_span
 from incident_investigation_agent.db.models import Incident, InvestigationRun, WorkerBeat, utcnow
 from incident_investigation_agent.db.session import database_ready
 from incident_investigation_agent.infrastructure.redact import configured_secrets, redact
@@ -275,7 +276,9 @@ def execute(factory: sessionmaker[Session], settings: Settings, run_id, investig
 
     if missing:
         with bind_investigation(None, run_id):
-            log.error("investigation failed reason=case-not-found")
+            with investigation_span(None, run_id) as span:
+                fail_span(span)
+                log.error("investigation failed reason=case-not-found")
         _finish(factory, run_id, status="failed", error="Case not found.")
         return
 
@@ -286,27 +289,29 @@ def execute(factory: sessionmaker[Session], settings: Settings, run_id, investig
     token = use_steps(StepBook(factory, incident_id, run_id))
     try:
         with bind_investigation(incident_id, run_id):
-            log.info(
-                "investigation started service=%s provider=%s",
-                service_name,
-                settings.model_provider,
-            )
-            try:
-                report = runner(settings, store, prompt, service_name, related)
-                sentence = record_timeline(factory, incident_id, run_id, store.list())
-                report = align_note(report, sentence)
-                record_hypotheses(factory, incident_id, run_id, report, store.list())
-                record_approval(factory, incident_id, run_id, report, service_name)
-            except Exception as exc:
-                safe = redact(str(exc), configured_secrets(settings))[:2000]
-                detail = safe.splitlines()[0][:300] if safe else exc.__class__.__name__
-                log.error("investigation failed error=%s", detail)
-                _finish(factory, run_id, status="failed", error=safe or exc.__class__.__name__)
-                return
-            if _finish(factory, run_id, status="completed", report=report):
-                log.info("investigation completed seconds=%.2f", time.perf_counter() - started)
-                return
-            log.info("investigation already finished seconds=%.2f", time.perf_counter() - started)
+            with investigation_span(incident_id, run_id, service_name) as span:
+                log.info(
+                    "investigation started service=%s provider=%s",
+                    service_name,
+                    settings.model_provider,
+                )
+                try:
+                    report = runner(settings, store, prompt, service_name, related)
+                    sentence = record_timeline(factory, incident_id, run_id, store.list())
+                    report = align_note(report, sentence)
+                    record_hypotheses(factory, incident_id, run_id, report, store.list())
+                    record_approval(factory, incident_id, run_id, report, service_name)
+                except Exception as exc:
+                    fail_span(span)
+                    safe = redact(str(exc), configured_secrets(settings))[:2000]
+                    detail = safe.splitlines()[0][:300] if safe else exc.__class__.__name__
+                    log.error("investigation failed error=%s", detail)
+                    _finish(factory, run_id, status="failed", error=safe or exc.__class__.__name__)
+                    return
+                if _finish(factory, run_id, status="completed", report=report):
+                    log.info("investigation completed seconds=%.2f", time.perf_counter() - started)
+                    return
+                log.info("investigation already finished seconds=%.2f", time.perf_counter() - started)
     finally:
         reset_steps(token)
 
@@ -335,8 +340,22 @@ def investigate_text(
 
     The console worker and the command line both use this. A ``Started`` line
     in the brief is the case time those searches use. The model chooses the
-    queries. The tools are read-only.
+    queries. The tools are read-only. A run that already has a span keeps that
+    span. A command-line run opens one.
     """
+    if inside_span():
+        return _write_note(settings, store, prompt, service, related)
+    with investigation_span(None, None, service or ""):
+        return _write_note(settings, store, prompt, service, related)
+
+
+def _write_note(
+    settings: Settings,
+    store: EvidenceStore,
+    prompt: str,
+    service: str | None,
+    related: tuple[str, ...] = (),
+) -> str:
     brief = prompt.split(BRIEF_TAIL)[0].rstrip() if BRIEF_TAIL in prompt else prompt.rstrip()
     ask = f"{brief}\n\nSearch the services on this case, read the lines, then write the note."
     note = investigate_case(

@@ -64,6 +64,8 @@ services:
       # JetStream keeps the handoff until the run finishes. An empty NATS_URL falls back to NOTIFY.
       NATS_URL: nats://nats:4222
       LOG_LEVEL: INFO
+      # Spans stay in the process until this is an http collector. The query and the note are not on the span.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       # Local sign-in only. Production sets AUTH_MODE=oidc and does not set DEV_AUTH_SECRET.
       AUTH_MODE: dev
       DEV_AUTH_SECRET: local-dev-only-not-for-production-use

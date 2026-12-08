@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from incident_investigation_agent.core.config import Settings, enabled_connectors
 from incident_investigation_agent.core.logging import configure_logging
+from incident_investigation_agent.core.tracing import configure_tracing, endpoint_from_env, flush_tracing
 from incident_investigation_agent.db.session import session_factory_from_url
 from incident_investigation_agent.services.heartbeat import (
     BEAT_INTERVAL_SECONDS,
@@ -93,6 +94,7 @@ def run_heartbeat(
 
 def main() -> None:
     configure_logging()
+    tracing = configure_tracing(endpoint_from_env())
     settings = Settings.from_env()
     if not settings.database_url.startswith("postgresql"):
         raise SystemExit("The worker requires PostgreSQL.")
@@ -110,12 +112,13 @@ def main() -> None:
     ).start()
     names = ",".join(enabled_connectors(settings.app_env, settings.connectors))
     log.info(
-        "worker ready provider=%s env=%s connectors=%s beat=%s handoff=%s",
+        "worker ready provider=%s env=%s connectors=%s beat=%s handoff=%s tracing=%s",
         settings.model_provider,
         settings.app_env,
         names,
         beat,
         "jetstream" if settings.nats_url else "notify",
+        tracing,
     )
     if settings.nats_url:
         _run_jetstream(factory, settings, beat, stop)
@@ -202,6 +205,10 @@ def _run_jetstream(factory, settings: Settings, beat: str, stop: threading.Event
 def _listen_for_stop(factory, stop: threading.Event, beat: str, *, handoff: bool = False) -> None:
     def _on_stop(signum, _frame):
         stop.set()
+        try:
+            flush_tracing()
+        except Exception:
+            log.exception("could not flush spans")
         try:
             silence_beat(factory, beat)
         except Exception:

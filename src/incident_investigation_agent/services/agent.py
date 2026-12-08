@@ -14,6 +14,7 @@ from strands.types.exceptions import StructuredOutputException
 from incident_investigation_agent.core.config import Settings, enabled_connectors
 from incident_investigation_agent.domain.evidence import EVIDENCE_KINDS, EvidenceStore
 from incident_investigation_agent.infrastructure.connectors.catalog import Search, ordered
+from incident_investigation_agent.core.tracing import model_span, set_tool_status, tool_span
 from incident_investigation_agent.infrastructure.llm import build_model
 from incident_investigation_agent.infrastructure.redact import configured_secrets, redact
 from incident_investigation_agent.services.gather import FINDING_TEXT_LIMIT, LINE_CAP
@@ -152,20 +153,21 @@ _REPORT_PROMPT = (
 )
 
 
-def _ask(agent: Agent, prompt: str) -> str:
+def _ask(agent: Agent, prompt: str, provider: str = "") -> str:
     """One turn. The last step is the report object. Rejected text is kept as the note."""
-    try:
-        result = agent(
-            prompt,
-            structured_output_model=InvestigationReport,
-            structured_output_prompt=_REPORT_PROMPT,
-        )
-    except StructuredOutputException:
-        text = _last_assistant_text(agent)
-        if not text.strip():
-            raise RuntimeError("The model returned an empty note.") from None
-        return text
-    return note_from_result(result)
+    with model_span(provider):
+        try:
+            result = agent(
+                prompt,
+                structured_output_model=InvestigationReport,
+                structured_output_prompt=_REPORT_PROMPT,
+            )
+        except StructuredOutputException:
+            text = _last_assistant_text(agent)
+            if not text.strip():
+                raise RuntimeError("The model returned an empty note.") from None
+            return text
+        return note_from_result(result)
 
 
 def _last_assistant_text(agent: Agent) -> str:
@@ -203,12 +205,12 @@ def investigate_case(
         callback_handler=None,
         load_tools_from_directory=False,
     )
-    result = _ask(agent, prompt)
+    result = _ask(agent, prompt, settings.model_provider)
     if tools and budget.used == 0:
-        result = _ask(agent, NUDGE)
+        result = _ask(agent, NUDGE, settings.model_provider)
     gap = uncovered(store, services, settings)
     if gap and budget.used < budget.limit:
-        result = _ask(agent, gap)
+        result = _ask(agent, gap, settings.model_provider)
     sentence = gap_sentence(events_from(store.list()))
     if sentence:
         result = _ask(
@@ -216,6 +218,7 @@ def investigate_case(
             "The gap below is computed from the evidence timestamps. "
             f"Quote it if you mention a gap: {sentence} "
             "Do not state a different gap. Revise the note.",
+            settings.model_provider,
         )
     return result
 
@@ -290,46 +293,51 @@ def _call(
     service: str,
     query: str,
 ) -> str:
-    name = service.strip()
-    if name not in services:
-        listed = ", ".join(services) if services else "none"
-        return f"You cannot search {name or 'that service'} on this case. You can search: {listed}."
-    book = current_steps()
-    key = argument_key(name, query)
-    if book is not None:
-        replay = book.replay(search.label, key)
-        if replay is not None:
-            return replay
-    if not budget.allow():
-        if budget.stopped and not _already_limited(store):
-            store.add("timeline", _LIMIT, "worker")
-        return _LIMIT
-    failed: Exception | None = None
-    try:
-        text = call_with_retry(
-            lambda: search.call(settings, name, query, LINE_CAP, started_at)
-        )
-    except Exception as exc:
-        failed = exc
-        text = f"{search.failure}: {exc.__class__.__name__}."
-    cleaned = redact(str(text), configured_secrets(settings)).strip()
-    if not cleaned:
-        cleaned = f"{search.failure}: the search returned nothing."
-    summary = cleaned if len(cleaned) <= FINDING_TEXT_LIMIT else cleaned[: FINDING_TEXT_LIMIT - 3] + "..."
-    shown = f"{title} {name}: {summary}" if many else f"{title}: {summary}"
-    kind = search.kind if search.kind in EVIDENCE_KINDS else "log"
-    item = store.add(kind, shown, search.label)
-    if book is not None:
-        book.record(
-            search.label,
-            key,
-            status="failed" if failed else "completed",
-            error="" if failed is None else f"{search.failure}: {failed.__class__.__name__}.",
-            evidence_id=item.id,
-        )
-    if item.id:
-        return f"{shown}\nEvidence id: {item.id}"
-    return shown
+    with tool_span(search.label) as span:
+        name = service.strip()
+        if name not in services:
+            set_tool_status(span, "refused")
+            listed = ", ".join(services) if services else "none"
+            return f"You cannot search {name or 'that service'} on this case. You can search: {listed}."
+        book = current_steps()
+        key = argument_key(name, query)
+        if book is not None:
+            replay = book.replay(search.label, key)
+            if replay is not None:
+                set_tool_status(span, "replayed")
+                return replay
+        if not budget.allow():
+            set_tool_status(span, "limited")
+            if budget.stopped and not _already_limited(store):
+                store.add("timeline", _LIMIT, "worker")
+            return _LIMIT
+        failed: Exception | None = None
+        try:
+            text = call_with_retry(
+                lambda: search.call(settings, name, query, LINE_CAP, started_at)
+            )
+        except Exception as exc:
+            failed = exc
+            text = f"{search.failure}: {exc.__class__.__name__}."
+        set_tool_status(span, "failed" if failed else "completed")
+        cleaned = redact(str(text), configured_secrets(settings)).strip()
+        if not cleaned:
+            cleaned = f"{search.failure}: the search returned nothing."
+        summary = cleaned if len(cleaned) <= FINDING_TEXT_LIMIT else cleaned[: FINDING_TEXT_LIMIT - 3] + "..."
+        shown = f"{title} {name}: {summary}" if many else f"{title}: {summary}"
+        kind = search.kind if search.kind in EVIDENCE_KINDS else "log"
+        item = store.add(kind, shown, search.label)
+        if book is not None:
+            book.record(
+                search.label,
+                key,
+                status="failed" if failed else "completed",
+                error="" if failed is None else f"{search.failure}: {failed.__class__.__name__}.",
+                evidence_id=item.id,
+            )
+        if item.id:
+            return f"{shown}\nEvidence id: {item.id}"
+        return shown
 
 
 def _already_limited(store: EvidenceStore) -> bool:

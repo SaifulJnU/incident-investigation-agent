@@ -76,7 +76,9 @@ Worker logs:
 docker compose logs worker --tail 50
 ```
 
-A healthy local worker contains `worker ready provider=ollama`. That line has no case. A run writes `investigation started`, `search finished`, then `investigation completed` or `investigation failed`. Each of those ends with `case=<id> run=<id>`. A stopped worker writes `investigation released` with the same pair. Search the log for the run id.
+A healthy local worker contains `worker ready provider=ollama`. That line has no case. It ends with `tracing=off` until `OTEL_EXPORTER_OTLP_ENDPOINT` is an http collector, and then `tracing=otlp`. A run writes `investigation started`, `search finished`, then `investigation completed` or `investigation failed`. Each of those ends with `case=<id> run=<id>`. A stopped worker writes `investigation released` with the same pair. Search the log for the run id.
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to an HTTP collector and the worker exports one span per investigation. Each tool call and each model turn is a child span. The span names the case id, the run id, the tool, and the status. It does not include the query, the note, or a secret. Leave the variable empty and the worker still runs; the spans are not exported. The same variable on the command line exports a span for that investigation. The collector is not started by this compose file.
 
 ## Command line, without the console
 

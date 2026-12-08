@@ -9,6 +9,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from incident_investigation_agent.core.config import Settings
+from incident_investigation_agent.core.tracing import configure_tracing, endpoint_from_env
 from incident_investigation_agent.infrastructure.file_case import CaseStore
 from incident_investigation_agent.services.investigation import investigate_text
 
@@ -39,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     load_dotenv()
+    configure_tracing(endpoint_from_env())
     args = build_parser().parse_args(argv)
     parts: list[str] = []
     if args.brief is not None:
