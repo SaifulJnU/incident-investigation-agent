@@ -21,6 +21,7 @@ from incident_investigation_agent.repositories.cases import (
     move_status,
     running_run_count,
 )
+from incident_investigation_agent.services.cost import clear_usage, cost_usd, take_usage
 from incident_investigation_agent.services.heartbeat import worker_alive
 from incident_investigation_agent.services.agent import investigate_case
 from incident_investigation_agent.services.approval import record_approval
@@ -287,6 +288,7 @@ def execute(factory: sessionmaker[Session], settings: Settings, run_id, investig
     runner = investigate or investigate_text
     started = time.perf_counter()
     token = use_steps(StepBook(factory, incident_id, run_id))
+    clear_usage()
     try:
         with bind_investigation(incident_id, run_id):
             with investigation_span(incident_id, run_id, service_name) as span:
@@ -306,12 +308,51 @@ def execute(factory: sessionmaker[Session], settings: Settings, run_id, investig
                     safe = redact(str(exc), configured_secrets(settings))[:2000]
                     detail = safe.splitlines()[0][:300] if safe else exc.__class__.__name__
                     log.error("investigation failed error=%s", detail)
-                    _finish(factory, run_id, status="failed", error=safe or exc.__class__.__name__)
+                    usage = take_usage()
+                    priced = cost_usd(
+                        usage,
+                        settings.model_input_per_million,
+                        settings.model_output_per_million,
+                    )
+                    _finish(
+                        factory,
+                        run_id,
+                        status="failed",
+                        error=safe or exc.__class__.__name__,
+                        usage=usage,
+                        cost=priced,
+                    )
                     return
-                if _finish(factory, run_id, status="completed", report=report):
-                    log.info("investigation completed seconds=%.2f", time.perf_counter() - started)
+                usage = take_usage()
+                priced = cost_usd(
+                    usage,
+                    settings.model_input_per_million,
+                    settings.model_output_per_million,
+                )
+                tokens_in, tokens_out, cost_text = _usage_log(usage, priced)
+                if _finish(
+                    factory,
+                    run_id,
+                    status="completed",
+                    report=report,
+                    usage=usage,
+                    cost=priced,
+                ):
+                    log.info(
+                        "investigation completed seconds=%.2f tokens_in=%s tokens_out=%s cost=%s",
+                        time.perf_counter() - started,
+                        tokens_in,
+                        tokens_out,
+                        cost_text,
+                    )
                     return
-                log.info("investigation already finished seconds=%.2f", time.perf_counter() - started)
+                log.info(
+                    "investigation already finished seconds=%.2f tokens_in=%s tokens_out=%s cost=%s",
+                    time.perf_counter() - started,
+                    tokens_in,
+                    tokens_out,
+                    cost_text,
+                )
     finally:
         reset_steps(token)
 
@@ -429,6 +470,13 @@ def _other_misses(misses: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(miss for miss in misses if miss.split(" ", 1)[0] not in word_labels())
 
 
+def _usage_log(usage, cost) -> tuple[str, str, str]:
+    if usage is None:
+        return "-", "-", "-"
+    cost_text = "-" if cost is None else f"{cost:.6f}"
+    return str(usage.input_tokens), str(usage.output_tokens), cost_text
+
+
 def _finish(
     factory: sessionmaker[Session],
     run_id,
@@ -436,22 +484,29 @@ def _finish(
     status: str,
     report: str | None = None,
     error: str | None = None,
+    usage=None,
+    cost=None,
 ) -> bool:
     """Store this outcome once. A later finish leaves the first note in place."""
+    values = {
+        "status": status,
+        "report": report,
+        "error": error,
+        "finished_at": utcnow(),
+    }
+    if usage is not None:
+        values["input_tokens"] = usage.input_tokens
+        values["output_tokens"] = usage.output_tokens
+        values["cost_usd"] = cost
     with factory() as session:
-        now = utcnow()
+        now = values["finished_at"]
         incident_id = session.scalars(
             update(InvestigationRun)
             .where(
                 InvestigationRun.id == run_id,
                 InvestigationRun.status.notin_(("completed", "failed")),
             )
-            .values(
-                status=status,
-                report=report,
-                error=error,
-                finished_at=now,
-            )
+            .values(**values)
             .returning(InvestigationRun.incident_id)
             .execution_options(synchronize_session=False)
         ).first()

@@ -66,6 +66,9 @@ services:
       LOG_LEVEL: INFO
       # Spans stay in the process until this is an http collector. The query and the note are not on the span.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Token counts are stored when the model reports them. Both rates at zero leave the cost empty.
+      MODEL_INPUT_PER_MILLION: ${MODEL_INPUT_PER_MILLION:-0}
+      MODEL_OUTPUT_PER_MILLION: ${MODEL_OUTPUT_PER_MILLION:-0}
       # Local sign-in only. Production sets AUTH_MODE=oidc and does not set DEV_AUTH_SECRET.
       AUTH_MODE: dev
       DEV_AUTH_SECRET: local-dev-only-not-for-production-use

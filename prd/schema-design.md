@@ -235,6 +235,9 @@ One execution of Investigate. The same case may be investigated again after a pr
 | `created_at` | `timestamptz` | no | When the API queued the run |
 | `started_at` | `timestamptz` | yes | When the worker claimed the run |
 | `finished_at` | `timestamptz` | yes | When the worker stored `completed` or `failed` |
+| `input_tokens` | `integer` | yes | Tokens sent to the model, when the provider reports them. Empty when it does not |
+| `output_tokens` | `integer` | yes | Tokens the model returned, when the provider reports them |
+| `cost_usd` | `numeric(12,6)` | yes | Dollar cost from those tokens and `MODEL_INPUT_PER_MILLION` / `MODEL_OUTPUT_PER_MILLION`. Empty when either the tokens or both rates are missing |
 
 Check: `ck_run_status`.
 
@@ -441,4 +444,4 @@ Company A and Company B run the same images. Each has its own PostgreSQL databas
 
 ## 6. Revision
 
-`alembic/versions/0001_case_file.py` creates the three tables, the four check constraints, the foreign keys, and the indexes in section 2. `0002_actors` adds `incidents.opened_by` and `investigation_runs.requested_by`. `0003_case_actors` adds the display names, who mitigated or resolved the case, and an index on `incidents.status` for the case list filter. `0004_worker_beat` adds `worker_beats`. `0005_status_history` adds `status_changes`. `0006_worker_beat_name` widens `worker_beats.name` so a host and a process id both fit. `0007_queue_and_related` adds `investigation_runs.worker_name`, the queued partial index, and `incident_services`, and copies each existing case into an owner row. The API image listens while `alembic upgrade head` retries. `/api/live` stays 200. `/api/ready` stays 503 until `incidents` can be read. The worker waits until `investigation_runs` and `worker_beats` can be selected.
+`alembic/versions/0001_case_file.py` creates the three tables, the four check constraints, the foreign keys, and the indexes in section 2. `0002_actors` adds `incidents.opened_by` and `investigation_runs.requested_by`. `0003_case_actors` adds the display names, who mitigated or resolved the case, and an index on `incidents.status` for the case list filter. `0004_worker_beat` adds `worker_beats`. `0005_status_history` adds `status_changes`. `0006_worker_beat_name` widens `worker_beats.name` so a host and a process id both fit. `0007_queue_and_related` adds `investigation_runs.worker_name`, the queued partial index, and `incident_services`, and copies each existing case into an owner row. The API image listens while `alembic upgrade head` retries. `/api/live` stays 200. `/api/ready` stays 503 until `incidents` can be read. The worker waits until `investigation_runs` and `worker_beats` can be selected. `0011_run_cost` adds `input_tokens`, `output_tokens`, and `cost_usd` on `investigation_runs`.

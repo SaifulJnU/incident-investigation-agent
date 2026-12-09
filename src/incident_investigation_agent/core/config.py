@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 # local_logs reads LOG_DIR. Production searches the company systems below.
@@ -26,6 +27,17 @@ def _int_env(name: str, default: int, low: int, high: int) -> int:
         raise ValueError(f"{name} must be an integer.") from exc
     if value < low or value > high:
         raise ValueError(f"{name} must be between {low} and {high}.")
+    return value
+
+
+def _decimal_env(name: str, default: str, high: str) -> Decimal:
+    raw = _env(name, default)
+    try:
+        value = Decimal(raw)
+    except InvalidOperation as exc:
+        raise ValueError(f"{name} must be a decimal number.") from exc
+    if value < 0 or value > Decimal(high):
+        raise ValueError(f"{name} must be between 0 and {high}.")
     return value
 
 
@@ -161,6 +173,8 @@ class Settings:
     trace_url: str = ""
     trace_token: str = ""
     trace_dir: Path = Path("examples/traces")
+    model_input_per_million: Decimal = Decimal("0")
+    model_output_per_million: Decimal = Decimal("0")
 
     @property
     def token_audience(self) -> str:
@@ -298,4 +312,6 @@ class Settings:
                     str(Path(_env("LOG_DIR", "examples/logs")).parent / "traces"),
                 )
             ),
+            model_input_per_million=_decimal_env("MODEL_INPUT_PER_MILLION", "0", "100000"),
+            model_output_per_million=_decimal_env("MODEL_OUTPUT_PER_MILLION", "0", "100000"),
         )

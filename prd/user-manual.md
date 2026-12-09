@@ -80,6 +80,8 @@ A healthy local worker contains `worker ready provider=ollama`. That line has no
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to an HTTP collector and the worker exports one span per investigation. Each tool call and each model turn is a child span. The span names the case id, the run id, the tool, and the status. It does not include the query, the note, or a secret. Leave the variable empty and the worker still runs; the spans are not exported. The same variable on the command line exports a span for that investigation. The collector is not started by this compose file.
 
+A finished run stores the input and output tokens when the model reports them. Set `MODEL_INPUT_PER_MILLION` and `MODEL_OUTPUT_PER_MILLION` to the dollar price of one million tokens, and the run also stores that cost. Leave both at zero and the token counts are still stored, with no cost. A model that reports no tokens leaves both empty. The case sheet shows the counts, and the cost when it was priced.
+
 ## Command line, without the console
 
 This path does not write to Postgres. It runs the same search and the same note as the worker, and it writes the kept lines to `.case/case.json`.

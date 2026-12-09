@@ -630,6 +630,24 @@ function HypothesisCard({
   );
 }
 
+function dollars(cost: string): string {
+  const [whole, frac = ""] = cost.split(".");
+  const trimmed = frac.replace(/0+$/, "");
+  const shown = trimmed.length < 2 ? trimmed.padEnd(2, "0") : trimmed;
+  return `${whole}.${shown}`;
+}
+
+function tokenCost(run: Run): string {
+  if (run.input_tokens == null || run.output_tokens == null) {
+    return "";
+  }
+  const tokens = ` ${run.input_tokens} input tokens and ${run.output_tokens} output tokens.`;
+  if (!run.cost_usd) {
+    return tokens;
+  }
+  return `${tokens} Cost $${dollars(run.cost_usd)}.`;
+}
+
 function RunRecord({ run, now, showTaken = true }: { run: Run; now: number; showTaken?: boolean }) {
   const taken = timeTaken(run.started_at, run.finished_at);
   const requester = who(run.requested_by_name, run.requested_by);
@@ -643,6 +661,7 @@ function RunRecord({ run, now, showTaken = true }: { run: Run; now: number; show
         {run.provider
           ? `This run used ${run.provider} ${run.model_name} and is ${run.status}.`
           : `This run is ${run.status}.`}
+        {tokenCost(run)}
         {runningFor ? ` Running for ${runningFor}.` : ""}
         {when ? ` ${when}.` : ""}
       </p>

@@ -112,6 +112,9 @@ class RunOut(BaseModel):
     finished_at: datetime | None
     requested_by: str
     requested_by_name: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost_usd: str | None = None
 
 
 class IncidentOut(BaseModel):

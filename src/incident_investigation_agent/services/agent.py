@@ -15,6 +15,7 @@ from incident_investigation_agent.core.config import Settings, enabled_connector
 from incident_investigation_agent.domain.evidence import EVIDENCE_KINDS, EvidenceStore
 from incident_investigation_agent.infrastructure.connectors.catalog import Search, ordered
 from incident_investigation_agent.core.tracing import model_span, set_tool_status, tool_span
+from incident_investigation_agent.services.cost import remember_usage, usage_from_metrics
 from incident_investigation_agent.infrastructure.llm import build_model
 from incident_investigation_agent.infrastructure.redact import configured_secrets, redact
 from incident_investigation_agent.services.gather import FINDING_TEXT_LIMIT, LINE_CAP
@@ -198,29 +199,33 @@ def investigate_case(
     services = allowed_services(service, related)
     budget = SearchBudget(settings.max_connector_calls)
     tools = search_tools(settings, store, services, started_at, budget)
-    agent = Agent(
-        model=build_model(settings, max_tokens=800),
-        tools=tools,
-        system_prompt=agent_prompt(services, source_lines(settings)),
-        callback_handler=None,
-        load_tools_from_directory=False,
-    )
-    result = _ask(agent, prompt, settings.model_provider)
-    if tools and budget.used == 0:
-        result = _ask(agent, NUDGE, settings.model_provider)
-    gap = uncovered(store, services, settings)
-    if gap and budget.used < budget.limit:
-        result = _ask(agent, gap, settings.model_provider)
-    sentence = gap_sentence(events_from(store.list()))
-    if sentence:
-        result = _ask(
-            agent,
-            "The gap below is computed from the evidence timestamps. "
-            f"Quote it if you mention a gap: {sentence} "
-            "Do not state a different gap. Revise the note.",
-            settings.model_provider,
+    agent = None
+    try:
+        agent = Agent(
+            model=build_model(settings, max_tokens=800),
+            tools=tools,
+            system_prompt=agent_prompt(services, source_lines(settings)),
+            callback_handler=None,
+            load_tools_from_directory=False,
         )
-    return result
+        result = _ask(agent, prompt, settings.model_provider)
+        if tools and budget.used == 0:
+            result = _ask(agent, NUDGE, settings.model_provider)
+        gap = uncovered(store, services, settings)
+        if gap and budget.used < budget.limit:
+            result = _ask(agent, gap, settings.model_provider)
+        sentence = gap_sentence(events_from(store.list()))
+        if sentence:
+            result = _ask(
+                agent,
+                "The gap below is computed from the evidence timestamps. "
+                f"Quote it if you mention a gap: {sentence} "
+                "Do not state a different gap. Revise the note.",
+                settings.model_provider,
+            )
+        return result
+    finally:
+        remember_usage(usage_from_metrics(getattr(agent, "event_loop_metrics", None)))
 
 
 def uncovered(store: EvidenceStore, services: tuple[str, ...], settings: Settings) -> str | None:

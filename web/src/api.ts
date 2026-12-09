@@ -56,6 +56,9 @@ export interface Run {
   finished_at: string | null;
   requested_by: string;
   requested_by_name: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: string | null;
 }
 
 export interface StatusChange {

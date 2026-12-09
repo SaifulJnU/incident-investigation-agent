@@ -84,6 +84,8 @@ Worker lines written while that run is in progress end with `case=<incident id> 
 
 The same run is one OpenTelemetry span, `investigation`. A tool call is a child span `tool`. A model turn is a child span `model`. The investigation span has `case.id`, `run.id`, and `incident.service`. A tool span has `tool.name` and `tool.status`. A model span has `model.provider`. Nothing else from the case is on the span. The worker exports those spans when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The collector is not part of this repository.
 
+A finished run stores `input_tokens` and `output_tokens` when the model reports them. `cost_usd` is those counts times `MODEL_INPUT_PER_MILLION` and `MODEL_OUTPUT_PER_MILLION`. Both rates at zero leave the cost empty. The note is not an input to that arithmetic.
+
 The text sent to the model is not the title alone. The worker builds it from the case:
 
 ```text

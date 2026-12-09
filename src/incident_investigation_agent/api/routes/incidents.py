@@ -25,6 +25,7 @@ from incident_investigation_agent.api.schemas import (
 from incident_investigation_agent.core.config import Settings
 from incident_investigation_agent.db.models import Approval, utcnow
 from incident_investigation_agent.domain.access import Principal
+from incident_investigation_agent.services.cost import cost_text
 from incident_investigation_agent.repositories.cases import (
     CASE_PAGE_SIZE,
     active_run,
@@ -391,6 +392,9 @@ def _detail(session: Session, incident):
                 "finished_at": run.finished_at,
                 "requested_by": run.requested_by,
                 "requested_by_name": run.requested_by_name,
+                "input_tokens": run.input_tokens,
+                "output_tokens": run.output_tokens,
+                "cost_usd": cost_text(run.cost_usd),
             }
             for run in runs_for(session, incident.id)
         ],
