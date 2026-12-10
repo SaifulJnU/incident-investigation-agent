@@ -1,3 +1,4 @@
+from email.message import Message
 from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -12,7 +13,11 @@ from incident_investigation_agent.infrastructure.connectors.datadog import (
     search_datadog_logs,
 )
 from incident_investigation_agent.infrastructure.connectors.github import list_commits
-from incident_investigation_agent.infrastructure.connectors.http import ConnectorError, request_json
+from incident_investigation_agent.infrastructure.connectors.http import (
+    ConnectorError,
+    RateLimited,
+    request_json,
+)
 from incident_investigation_agent.infrastructure.connectors.loki import search_loki_logs
 from incident_investigation_agent.infrastructure.connectors.local_logs import search_local_logs
 from incident_investigation_agent.infrastructure.connectors.mcp import search_mcp
@@ -316,6 +321,124 @@ def test_github_uses_the_org_and_hides_the_token(monkeypatch):
 def test_github_names_the_missing_token():
     result = list_commits(_settings(app_env="prod", github_org="acme"), "checkout-api")
     assert result == "GitHub is not configured. Set GITHUB_TOKEN."
+
+
+class _Body:
+    def __init__(self, raw: bytes) -> None:
+        self.raw = raw
+
+    def read(self, _limit: int = -1) -> bytes:
+        return self.raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args) -> bool:
+        return False
+
+
+def _headers(**items: str) -> Message:
+    message = Message()
+    for key, value in items.items():
+        message[key] = value
+    return message
+
+
+def test_a_rate_limit_waits_once_then_keeps_the_next_body(monkeypatch):
+    secret = "quota-secret-body"
+    calls = {"n": 0}
+
+    def open_url(request, timeout):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise HTTPError(
+                request.full_url,
+                429,
+                "slow",
+                _headers(**{"retry-after": "60"}),
+                BytesIO(f"limited {secret}".encode()),
+            )
+        return _Body(b'{"ok": true}')
+
+    waits: list[float] = []
+    monkeypatch.setattr(
+        "incident_investigation_agent.infrastructure.connectors.http.urlopen",
+        open_url,
+    )
+    result = request_json(
+        "https://api.example.com/logs",
+        headers={"DD-API-KEY": "dd-secret-token-value"},
+        pause=waits.append,
+    )
+    assert result == {"ok": True}
+    assert calls["n"] == 2
+    assert waits == [2.0]
+    assert secret not in str(result)
+
+
+def test_a_second_rate_limit_drops_the_body(monkeypatch):
+    secret = "quota-secret-body"
+
+    def open_url(request, timeout):
+        raise HTTPError(
+            request.full_url,
+            403,
+            "slow",
+            _headers(**{"x-ratelimit-remaining": "0"}),
+            BytesIO(f"limited {secret}".encode()),
+        )
+
+    waits: list[float] = []
+    monkeypatch.setattr(
+        "incident_investigation_agent.infrastructure.connectors.http.urlopen",
+        open_url,
+    )
+    with pytest.raises(RateLimited) as caught:
+        request_json("https://api.github.com/repos/acme/checkout/commits", pause=waits.append)
+    assert str(caught.value) == "The source was rate limited."
+    assert secret not in str(caught.value)
+    assert len(waits) == 1
+    assert waits[0] == 0.5
+
+
+def test_datadog_loki_and_github_name_a_rate_limit_without_the_body(monkeypatch):
+    def limited(*_args, **_kwargs):
+        raise RateLimited()
+
+    monkeypatch.setattr(
+        "incident_investigation_agent.infrastructure.connectors.datadog.request_json",
+        limited,
+    )
+    monkeypatch.setattr(
+        "incident_investigation_agent.infrastructure.connectors.loki.request_json",
+        limited,
+    )
+    monkeypatch.setattr(
+        "incident_investigation_agent.infrastructure.connectors.github.request_json",
+        limited,
+    )
+    datadog = search_datadog_logs(
+        _settings(app_env="prod", datadog_api_key="dd-secret-token-value", datadog_app_key="app-secret"),
+        "checkout-api",
+        "timeout",
+        5,
+    )
+    loki = search_loki_logs(
+        _settings(loki_url="https://loki.example.com", loki_token="loki-secret-token"),
+        "checkout-api",
+        "timeout",
+        5,
+    )
+    github = list_commits(
+        _settings(app_env="prod", github_token="gh-secret-token", github_org="acme"),
+        "checkout-api",
+    )
+    assert datadog == "Datadog was rate limited, so this query was not finished."
+    assert loki == "Loki was rate limited, so this query was not finished."
+    assert github == "GitHub was rate limited, so this query was not finished."
+    assert "secret" not in datadog
+    assert "secret" not in loki
+    assert "secret" not in github
 
 
 def test_http_error_does_not_keep_a_header_secret(monkeypatch):

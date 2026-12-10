@@ -86,6 +86,8 @@ The same run is one OpenTelemetry span, `investigation`. A tool call is a child 
 
 A finished run stores `input_tokens` and `output_tokens` when the model reports them. `cost_usd` is those counts times `MODEL_INPUT_PER_MILLION` and `MODEL_OUTPUT_PER_MILLION`. Both rates at zero leave the cost empty. The note is not an input to that arithmetic.
 
+A Datadog, Loki, or GitHub response of 429, or a GitHub 403 that still carries a rate-limit header, waits once. The wait is `Retry-After` or the reset time, and it is at most 2 seconds. The call then tries again. A second limit is stored as a sentence and the response body is dropped.
+
 The text sent to the model is not the title alone. The worker builds it from the case:
 
 ```text

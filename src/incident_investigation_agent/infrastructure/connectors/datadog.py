@@ -9,7 +9,11 @@ from urllib.parse import urlencode
 from strands import tool
 
 from incident_investigation_agent.core.config import Settings
-from incident_investigation_agent.infrastructure.connectors.http import ConnectorError, request_json
+from incident_investigation_agent.infrastructure.connectors.http import (
+    ConnectorError,
+    RateLimited,
+    request_json,
+)
 from incident_investigation_agent.infrastructure.connectors.mapping import clean_query, require_service
 from incident_investigation_agent.infrastructure.connectors.window import during, epoch_ms, search_span, stamp
 
@@ -89,6 +93,8 @@ def search_datadog_logs(
             payload=payload,
             timeout=settings.connector_timeout_seconds,
         )
+    except RateLimited:
+        return "Datadog was rate limited, so this query was not finished."
     except ConnectorError as exc:
         return f"Datadog search failed: {exc}"
     rows = body.get("data") if isinstance(body, dict) else None
@@ -165,6 +171,8 @@ def query_datadog_metric(
             headers=headers,
             timeout=settings.connector_timeout_seconds,
         )
+    except RateLimited:
+        return "Datadog was rate limited, so this query was not finished."
     except ConnectorError as exc:
         return f"Datadog metric query failed: {exc}"
     if not isinstance(body, dict):

@@ -137,6 +137,7 @@ Intake plugins, later: a person can open a case by hand today. Slack and PagerDu
 - `/metrics` repeats those counts as Prometheus text. An empty queue omits the oldest-wait gauge. The worker gauge stays when the count is zero. The API does not push the counts. A company scrapes this path with the agent it already runs. It returns 503 until the schema can be read, and the text includes no case title, note, or host name.
 - An investigation writes one OpenTelemetry span. Each tool call and each model turn is a child span. Attributes are the case id, the run id, the owning service, the tool name, and the status. The query, the note, and configured secrets are not attributes. Spans are exported when `OTEL_EXPORTER_OTLP_ENDPOINT` is an http or https URL. An empty value does not export, and the run still finishes.
 - A finished run stores the input and output token counts when the provider reports them. The dollar cost is those counts times `MODEL_INPUT_PER_MILLION` and `MODEL_OUTPUT_PER_MILLION`. When both rates are zero, or the provider reports no tokens, the cost stays empty. The note is not used to invent a count.
+- A Datadog, Loki, or GitHub call that returns a rate limit waits once, at most 2 seconds, and tries again. If the second call is still limited, the case stores that the source was rate limited. The response body is not stored.
 - The console works in a current desktop browser and on a narrow laptop width.
 
 ## 8. Success for the next test pass

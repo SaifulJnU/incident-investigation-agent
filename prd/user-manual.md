@@ -82,6 +82,8 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to an HTTP collector and the worker exports on
 
 A finished run stores the input and output tokens when the model reports them. Set `MODEL_INPUT_PER_MILLION` and `MODEL_OUTPUT_PER_MILLION` to the dollar price of one million tokens, and the run also stores that cost. Leave both at zero and the token counts are still stored, with no cost. A model that reports no tokens leaves both empty. The case sheet shows the counts, and the cost when it was priced.
 
+A Datadog, Loki, or GitHub call that is rate limited waits once, at most 2 seconds, and tries again. If it is still limited, the case says that source was rate limited. The response body is not stored.
+
 ## Command line, without the console
 
 This path does not write to Postgres. It runs the same search and the same note as the worker, and it writes the kept lines to `.case/case.json`.
