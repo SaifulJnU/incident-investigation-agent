@@ -25,10 +25,24 @@ from incident_investigation_agent.services.steps import argument_key, current_st
 from incident_investigation_agent.services.timeline import events_from, gap_sentence
 
 NUDGE = (
-    "You have not looked at a source yet. Call each listed source that answers a "
-    "different question: every log source, then changes, then a metric. Read another "
-    "service on this case when one is named. Then write the note."
+    "You have not looked at a source yet. Call them in order: the metric, then every "
+    "log source, then commits, then the diff. A later step is refused until the earlier "
+    "one has been called. Read another service on this case when one is named. Then write the note."
 )
+_STAGE_RANK = {"metric": 0, "log": 1, "trace": 2, "deploy": 3, "diff": 4}
+_BEFORE = {
+    "metric": (),
+    "log": ("metric",),
+    "trace": ("metric", "log"),
+    "deploy": ("metric", "log"),
+    "diff": ("metric", "log", "deploy"),
+}
+_ORDER_TEXT = {
+    "metric": "Read the metric first.",
+    "log": "Read the logs after the metric and before commits.",
+    "deploy": "List commits after the logs and before the diff.",
+    "diff": "Read the diff after the commits.",
+}
 _LIMIT = "This run reached its search limit. Write the note from the lines you already have."
 _KIND = {
     "log": "logs. Search this source on its own. An empty result here does not mean another log source is empty.",
@@ -47,6 +61,9 @@ Sources you can call:
 {sources}
 
 These sources are different questions. Use each listed source before you decide the cause.
+Call them in this order when they are listed: the metric, then every log source, then commits, then the diff.
+A tool refuses a later step until those earlier steps have been called. Skip a step that is not listed.
+A trace waits until the logs have been read.
 Read logs from every log source. One source being empty does not settle the others.
 When a change source is listed, read recent changes before you name a cause.
 When a metric source is listed, read it before you describe the impact.
@@ -99,19 +116,18 @@ def source_lines(settings: Settings) -> tuple[str, ...]:
     """What the agent can call, one line per source, so a log is not treated as a deploy."""
     lines: list[str] = []
     seen: set[str] = set()
-    for connector in ordered(enabled_connectors(settings.app_env, settings.connectors)):
-        for search in connector.searches:
-            if search.label in seen:
-                continue
-            seen.add(search.label)
-            if search.label == "read_trace":
-                lines.append(
-                    f"- {search.label}: {connector.title}, one trace. "
-                    "Pass a trace id or a log line that contains one. This is not a log search."
-                )
-                continue
-            kind = _KIND.get(search.kind, "a read-only fact.")
-            lines.append(f"- {search.label}: {connector.title}, {kind}")
+    for connector, search in _in_order(settings):
+        if search.label in seen:
+            continue
+        seen.add(search.label)
+        if search.label == "read_trace":
+            lines.append(
+                f"- {search.label}: {connector.title}, one trace. "
+                "Pass a trace id or a log line that contains one. This is not a log search."
+            )
+            continue
+        kind = _KIND.get(search.kind, "a read-only fact.")
+        lines.append(f"- {search.label}: {connector.title}, {kind}")
     return tuple(lines)
 
 
@@ -137,14 +153,13 @@ def search_tools(
     tools = []
     seen: set[str] = set()
     many = len(services) > 1
-    for connector in ordered(enabled_connectors(settings.app_env, settings.connectors)):
-        for search in connector.searches:
-            if search.label in seen:
-                continue
-            seen.add(search.label)
-            tools.append(
-                _search_tool(search, connector.title, settings, services, started_at, store, budget, many)
-            )
+    for connector, search in _in_order(settings):
+        if search.label in seen:
+            continue
+        seen.add(search.label)
+        tools.append(
+            _search_tool(search, connector.title, settings, services, started_at, store, budget, many)
+        )
     return tools
 
 
@@ -228,17 +243,64 @@ def investigate_case(
         remember_usage(usage_from_metrics(getattr(agent, "event_loop_metrics", None)))
 
 
+def _stage(search: Search) -> str:
+    """Where this call sits. The metric is first and the diff is last."""
+    if search.label == "read_commit_diff":
+        return "diff"
+    if search.label == "list_recent_commits":
+        return "deploy"
+    if search.label == "read_trace":
+        return "trace"
+    if search.kind == "symptom":
+        return "metric"
+    return "log"
+
+
+def _in_order(settings: Settings):
+    """Enabled searches, metric then logs then a trace then commits then the diff."""
+    rows = []
+    for connector in ordered(enabled_connectors(settings.app_env, settings.connectors)):
+        for search in connector.searches:
+            rows.append((_STAGE_RANK[_stage(search)], connector.name, search.label, connector, search))
+    rows.sort(key=lambda item: item[:3])
+    return tuple((connector, search) for _rank, _name, _label, connector, search in rows)
+
+
+def _order_block(search: Search, settings: Settings, used: set[str]) -> str | None:
+    """The sentence that stops a later step. Empty when this step is next."""
+    stage = _stage(search)
+    labels: dict[str, list[str]] = {}
+    seen: set[str] = set()
+    for _connector, item in _in_order(settings):
+        if item.label in seen:
+            continue
+        seen.add(item.label)
+        labels.setdefault(_stage(item), []).append(item.label)
+    for earlier in _BEFORE[stage]:
+        missing = [label for label in labels.get(earlier, ()) if label not in used]
+        if missing:
+            return f"{_ORDER_TEXT[earlier]} Call {_join_calls(missing)} first."
+    return None
+
+
+def _join_calls(labels: list[str]) -> str:
+    if len(labels) == 1:
+        return labels[0]
+    if len(labels) == 2:
+        return f"{labels[0]} and {labels[1]}"
+    return ", ".join(labels[:-1]) + f", and {labels[-1]}"
+
+
 def uncovered(store: EvidenceStore, services: tuple[str, ...], settings: Settings) -> str | None:
     """Sources and services the agent has not read yet. One reminder, then the note stands."""
     used = {item.source for item in store.list()}
     missed: list[str] = []
     seen: set[str] = set()
-    for connector in ordered(enabled_connectors(settings.app_env, settings.connectors)):
-        for search in connector.searches:
-            if search.label in seen or search.label in used:
-                continue
-            seen.add(search.label)
-            missed.append(f"{search.label} ({connector.title})")
+    for connector, search in _in_order(settings):
+        if search.label in seen or search.label in used:
+            continue
+        seen.add(search.label)
+        missed.append(f"{search.label} ({connector.title})")
     text = " ".join(item.summary for item in store.list())
     unread = [name for name in services if name not in text]
     if not missed and not unread:
@@ -246,6 +308,7 @@ def uncovered(store: EvidenceStore, services: tuple[str, ...], settings: Setting
     parts: list[str] = []
     if missed:
         parts.append("You have not called " + ", ".join(missed) + ".")
+        parts.append("Call a metric, then the logs, then commits, then the diff.")
     if unread:
         parts.append("You have not read " + ", ".join(unread) + ".")
     parts.append("Look at those, then revise the note.")
@@ -311,6 +374,10 @@ def _call(
             if replay is not None:
                 set_tool_status(span, "replayed")
                 return replay
+        blocked = _order_block(search, settings, {item.source for item in store.list()})
+        if blocked:
+            set_tool_status(span, "refused")
+            return blocked
         if not budget.allow():
             set_tool_status(span, "limited")
             if budget.stopped and not _already_limited(store):

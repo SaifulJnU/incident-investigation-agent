@@ -84,6 +84,8 @@ A finished run stores the input and output tokens when the model reports them. S
 
 A Datadog, Loki, or GitHub call that is rate limited waits once, at most 2 seconds, and tries again. If it is still limited, the case says that source was rate limited. The response body is not stored.
 
+The worker refuses a tool that skips ahead. The order is the metric, then the logs, then commits, then the diff. A source that is not enabled is skipped. A refused step does not count as a search.
+
 ## Command line, without the console
 
 This path does not write to Postgres. It runs the same search and the same note as the worker, and it writes the kept lines to `.case/case.json`.

@@ -25,6 +25,7 @@ def test_the_prompt_names_the_services_and_the_sources():
     assert "search_cloudwatch" in text
     assert "list_recent_commits" in text
     assert "every log source" in text
+    assert "then the diff" in text
     assert "You can only read." in text
     assert "evidence id" in text
     assert "last step" in text
@@ -83,6 +84,40 @@ def test_the_search_budget_stops_the_next_call(tmp_path):
     assert "search limit" in stopped
     assert any(item.summary == stopped for item in store.list())
     assert budget.used == 1
+
+
+def test_a_later_step_waits_until_the_earlier_one_was_called(tmp_path):
+    checkout = tmp_path / "checkout-api"
+    checkout.mkdir()
+    (checkout / "api.log").write_text("ERROR timeout vault\n", encoding="utf-8")
+    settings = _settings(
+        tmp_path,
+        app_env="prod",
+        connectors=("local_logs", "datadog", "github"),
+        github_token="gh-secret-token",
+        github_org="acme",
+    )
+    store = CaseStore(tmp_path / "case")
+    budget = SearchBudget(4)
+    tools = search_tools(settings, store, ("checkout-api",), None, budget)
+    metric, _datadog, logs, commits, diff = tools
+
+    assert "query_datadog_metric" in logs(service="checkout-api", query="timeout")
+    assert "query_datadog_metric" in commits(service="checkout-api")
+    assert "query_datadog_metric" in diff(service="checkout-api", query="abc1234")
+    assert budget.used == 0
+    assert store.list() == []
+    assert "gh-secret-token" not in logs(service="checkout-api", query="timeout")
+
+    store.add("symptom", "Datadog last=1 peak=2", "query_datadog_metric")
+    found = logs(service="checkout-api", query="timeout")
+    assert "vault" in found
+    assert budget.used == 1
+
+    store.add("log", "Datadog checkout-api: no lines.", "search_datadog")
+    assert "list_recent_commits" in diff(service="checkout-api", query="abc1234")
+    assert budget.used == 1
+    assert metric.__name__ == "query_datadog_metric"
 
 
 def test_a_note_without_a_search_is_asked_once_to_search(monkeypatch, tmp_path):
