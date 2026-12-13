@@ -97,6 +97,21 @@ def _builtins() -> tuple[Connector, ...]:
             _tools("local_logs"),
         ),
         Connector(
+            "local_metrics",
+            "Local metrics",
+            (
+                Search(
+                    "query_local_metric",
+                    "symptom",
+                    "Local metric read failed",
+                    _once("local_metrics", "query_local_metric"),
+                    repeats=False,
+                    words=False,
+                ),
+            ),
+            _tools("local_metrics"),
+        ),
+        Connector(
             "cloudwatch",
             "CloudWatch",
             (

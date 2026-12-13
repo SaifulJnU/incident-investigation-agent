@@ -12,7 +12,7 @@ The console does not change when the list changes. The investigation agent can c
 CONNECTORS=cloudwatch,github
 ```
 
-`APP_ENV=local` searches `LOG_DIR/<service>` unless `CONNECTORS` names something else. `mcp`, `http`, and `traces` stay off until the list names them. An unknown name fails at startup.
+`APP_ENV=local` searches `LOG_DIR/<service>` unless `CONNECTORS` names something else. `mcp`, `http`, `traces`, and `local_metrics` stay off until the list names them. An unknown name fails at startup.
 
 | You already have | Turn on | Settings |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ CONNECTORS=cloudwatch,github
 | GitHub | `github` | `GITHUB_TOKEN`, and `GITHUB_ORG` or `GITHUB_REPOS`. The call lists commits. It does not open or change a pull request. |
 | Traces | `traces` | `TRACE_URL` is a Jaeger query base. The worker GETs `/api/traces/<id>` and does not follow a redirect. `TRACE_TOKEN` when the server requires one. When `TRACE_URL` is empty and `APP_ENV=local`, the call reads `TRACE_DIR/<service>/<trace id>.txt`. A checkout case cannot read the payments directory. Pass a trace id, or a log line that contains `trace=<id>`. The result names the span that line joins. |
 | Log files | `local_logs` | `LOG_DIR/<service>`. A checkout case cannot read the payments directory. |
+| Local metrics | `local_metrics` | `METRIC_DIR/<service>/metric.txt`. Each line is a timestamp, a name, and a number. Last and peak are computed from those points. A missing file is not stored as zero. The checkout sample repeats the `latency_ms` values already on the sample log. A checkout case cannot read the payments file. |
 | An MCP tool server | `mcp` | `MCP_URL`, `MCP_TOOLS=checkout-api=search_checkout`. `MCP_TOKEN` when the server requires one. |
 | A search API | `http` | `HTTP_URL`, `HTTP_TOKEN`, `HTTP_QUERY`. See below. |
 

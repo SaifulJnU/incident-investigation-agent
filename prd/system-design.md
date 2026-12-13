@@ -125,6 +125,7 @@ src/incident_investigation_agent/
   infrastructure/connectors/
     catalog.py                   the list gather reads
     local_logs.py                APP_ENV=local
+    local_metrics.py             optional, CONNECTORS includes local_metrics
     cloudwatch.py                APP_ENV=prod
     datadog.py                   APP_ENV=prod
     loki.py                      APP_ENV=prod
@@ -135,7 +136,7 @@ src/incident_investigation_agent/
     registry.py                  the same list, as Strands tools
 ```
 
-A connector is a name plus one or more read-only searches. Built-ins are in the catalog. `http`, `mcp`, and `traces` stay off until `CONNECTORS` names them. `CONNECTOR_MODULE` adds one `Connector` at startup. Gather does not keep a second map. How a company connects a system, and what the worker will not do, is in [connecting](connecting.md).
+A connector is a name plus one or more read-only searches. Built-ins are in the catalog. `http`, `mcp`, `traces`, and `local_metrics` stay off until `CONNECTORS` names them. `CONNECTOR_MODULE` adds one `Connector` at startup. Gather does not keep a second map. How a company connects a system, and what the worker will not do, is in [connecting](connecting.md).
 
 The same module can also expose `tools_for`. Investigate does not call it. The search function is the path that runs.
 

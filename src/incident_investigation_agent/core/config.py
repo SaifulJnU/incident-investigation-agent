@@ -173,6 +173,7 @@ class Settings:
     trace_url: str = ""
     trace_token: str = ""
     trace_dir: Path = Path("examples/traces")
+    metric_dir: Path = Path("examples/metrics")
     model_input_per_million: Decimal = Decimal("0")
     model_output_per_million: Decimal = Decimal("0")
 
@@ -310,6 +311,12 @@ class Settings:
                 _env(
                     "TRACE_DIR",
                     str(Path(_env("LOG_DIR", "examples/logs")).parent / "traces"),
+                )
+            ),
+            metric_dir=Path(
+                _env(
+                    "METRIC_DIR",
+                    str(Path(_env("LOG_DIR", "examples/logs")).parent / "metrics"),
                 )
             ),
             model_input_per_million=_decimal_env("MODEL_INPUT_PER_MILLION", "0", "100000"),

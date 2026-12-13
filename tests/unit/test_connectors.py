@@ -20,6 +20,7 @@ from incident_investigation_agent.infrastructure.connectors.http import (
 )
 from incident_investigation_agent.infrastructure.connectors.loki import search_loki_logs
 from incident_investigation_agent.infrastructure.connectors.local_logs import search_local_logs
+from incident_investigation_agent.infrastructure.connectors.local_metrics import query_local_metric
 from incident_investigation_agent.infrastructure.connectors.mcp import search_mcp
 from incident_investigation_agent.infrastructure.connectors.registry import connector_tools
 
@@ -48,6 +49,62 @@ def test_local_search_stays_inside_the_service(tmp_path):
     result = search_local_logs(settings, "checkout-api", "secret", 10)
     assert "catalog secret" not in result
     assert result.startswith("No lines matched")
+
+
+def test_the_checkout_metric_repeats_the_latency_on_the_sample_log():
+    import re
+
+    log = Path("examples/logs/checkout-api/api.log").read_text(encoding="utf-8")
+    points = re.findall(r"^(\S+) checkout-api .* latency_ms=(\d+)$", log, re.M)
+    assert points == [
+        ("2026-09-22T13:58:01Z", "140"),
+        ("2026-09-22T14:03:15Z", "3010"),
+    ]
+    metric = Path("examples/metrics/checkout-api/metric.txt").read_text(encoding="utf-8")
+    assert metric.strip() == "\n".join(f"{stamp} latency_ms {value}" for stamp, value in points)
+    text = query_local_metric(_settings(metric_dir=Path("examples/metrics")), "checkout-api")
+    assert text == (
+        "2026-09-22T13:58:01Z local metric checkout-api latency_ms=140\n"
+        "2026-09-22T14:03:15Z local metric checkout-api latency_ms=3010 last=3010 peak=3010"
+    )
+    assert query_local_metric(_settings(metric_dir=Path("examples/metrics")), "payments-api") == (
+        "No local metric for payments-api."
+    )
+
+
+def test_a_local_metric_stays_inside_the_service_and_skips_a_bad_point(tmp_path):
+    checkout = tmp_path / "checkout-api"
+    checkout.mkdir()
+    (checkout / "metric.txt").write_text(
+        "\n".join(
+            [
+                "not a point",
+                "2026-09-22T14:02:00Z latency_ms 10",
+                "2026-09-22T14:03:00Z latency_ms 4",
+                "2026-09-22T14:04:00Z error_rate 8",
+                "2026-09-22T14:01:00Z dropped_ms 1",
+                "2026-09-22T14:05:00Z other_ms 9",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "payments-api").mkdir()
+    (tmp_path / "payments-api" / "metric.txt").write_text(
+        "2026-09-22T14:02:00Z latency_ms 999\n",
+        encoding="utf-8",
+    )
+    settings = _settings(metric_dir=tmp_path)
+    text = query_local_metric(settings, "checkout-api")
+    assert "latency_ms=10" in text
+    assert "latency_ms=4 last=4 peak=10" in text
+    assert "error_rate=8 last=8 peak=8" in text
+    assert "dropped_ms=1" in text
+    assert "other_ms" not in text
+    assert "One more series for checkout-api was left off." in text
+    assert "999" not in text
+    assert query_local_metric(settings, "../checkout-api") == (
+        "No service is set on this case, so the local metric was not read."
+    )
 
 
 def test_prod_enables_company_connectors():

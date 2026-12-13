@@ -120,6 +120,35 @@ def test_a_later_step_waits_until_the_earlier_one_was_called(tmp_path):
     assert metric.__name__ == "query_datadog_metric"
 
 
+def test_logs_wait_for_the_local_metric(tmp_path):
+    checkout = tmp_path / "checkout-api"
+    checkout.mkdir()
+    (checkout / "api.log").write_text("ERROR timeout vault\n", encoding="utf-8")
+    metric_dir = tmp_path / "metrics"
+    series = metric_dir / "checkout-api"
+    series.mkdir(parents=True)
+    (series / "metric.txt").write_text(
+        "2026-09-22T14:03:15Z latency_ms 3010\n",
+        encoding="utf-8",
+    )
+    settings = _settings(
+        tmp_path,
+        connectors=("local_logs", "local_metrics"),
+        metric_dir=metric_dir,
+    )
+    store = CaseStore(tmp_path / "case")
+    budget = SearchBudget(4)
+    metric, logs = search_tools(settings, store, ("checkout-api",), None, budget)
+    assert "query_local_metric" in logs(service="checkout-api", query="timeout")
+    assert budget.used == 0
+    assert store.list() == []
+    found = metric(service="checkout-api")
+    assert "last=3010" in found
+    assert "peak=3010" in found
+    assert budget.used == 1
+    assert "vault" in logs(service="checkout-api", query="timeout")
+
+
 def test_a_note_without_a_search_is_asked_once_to_search(monkeypatch, tmp_path):
     prompts = []
 
