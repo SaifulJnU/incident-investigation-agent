@@ -21,12 +21,17 @@ _POINT_LIMIT = 20
 
 
 def tools_for(settings: Settings, service: str | None):
-    @tool
-    def query_local_metric() -> str:
-        """Read the local metric file for this case's service. Read-only."""
-        return _read(settings, service)
+    @tool(name="query_local_latency")
+    def read_latency() -> str:
+        """Read the local latency series for this case's service. Read-only."""
+        return query_local_latency(settings, service)
 
-    return [query_local_metric]
+    @tool(name="query_local_error_rate")
+    def read_error_rate() -> str:
+        """Read the local error-rate series for this case's service. Read-only."""
+        return query_local_error_rate(settings, service)
+
+    return [read_latency, read_error_rate]
 
 
 def query_local_metric(
@@ -35,10 +40,49 @@ def query_local_metric(
     *,
     started_at: datetime | None = None,
 ) -> str:
-    """Last and peak from the points in this service's metric file.
+    """Last and peak for every series in the file. A missing file is not a zero."""
+    return _read(settings, service, started_at, lambda _name: True, "No local metric points")
 
-    The file is the measurement. A missing file is not a zero.
-    """
+
+def query_local_latency(
+    settings: Settings,
+    service: str | None,
+    *,
+    started_at: datetime | None = None,
+) -> str:
+    """Last and peak for latency series only."""
+    return _read(
+        settings,
+        service,
+        started_at,
+        lambda name: name == "latency_ms" or name.startswith("latency_"),
+        "No latency points",
+    )
+
+
+def query_local_error_rate(
+    settings: Settings,
+    service: str | None,
+    *,
+    started_at: datetime | None = None,
+) -> str:
+    """Last and peak for an error_rate series. A missing series is not invented."""
+    return _read(
+        settings,
+        service,
+        started_at,
+        lambda name: name == "error_rate",
+        "No error_rate points",
+    )
+
+
+def _read(
+    settings: Settings,
+    service: str | None,
+    started_at: datetime | None,
+    wanted,
+    empty: str,
+) -> str:
     del started_at
     scoped = require_service(service)
     if scoped is None:
@@ -49,9 +93,9 @@ def query_local_metric(
         return f"Invalid service name {service!r}. The local metric was not read."
     if not path.is_file():
         return f"No local metric for {scoped}."
-    series, omitted = _series(path.read_text(encoding="utf-8"))
+    series, omitted = _series(path.read_text(encoding="utf-8"), wanted)
     if not series:
-        return f"No local metric points for {scoped}."
+        return f"{empty} for {scoped}."
     lines: list[str] = []
     for name, points in series:
         last = points[-1][1]
@@ -66,7 +110,7 @@ def query_local_metric(
     return "\n".join(lines)
 
 
-def _series(text: str) -> tuple[list[tuple[str, list[tuple[str, float]]]], bool]:
+def _series(text: str, wanted) -> tuple[list[tuple[str, list[tuple[str, float]]]], bool]:
     grouped: dict[str, list[tuple[str, float]]] = {}
     omitted = False
     for raw in text.splitlines():
@@ -80,6 +124,8 @@ def _series(text: str) -> tuple[list[tuple[str, list[tuple[str, float]]]], bool]
         if number is None:
             continue
         name = match.group("name")
+        if not wanted(name):
+            continue
         if name not in grouped and len(grouped) == _SERIES_LIMIT:
             omitted = True
             continue

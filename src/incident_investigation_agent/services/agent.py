@@ -25,9 +25,10 @@ from incident_investigation_agent.services.steps import argument_key, current_st
 from incident_investigation_agent.services.timeline import events_from, gap_sentence
 
 NUDGE = (
-    "You have not looked at a source yet. Call them in order: the metric, then every "
-    "log source, then commits, then the diff. A later step is refused until the earlier "
-    "one has been called. Read another service on this case when one is named. Then write the note."
+    "You have not looked at a source yet. Call them in order: latency and the error rate, "
+    "then every log source, then commits, then the diff. A later step is refused until the "
+    "earlier one has been called. Do not invent an error rate a tool did not return. Read "
+    "another service on this case when one is named. Then write the note."
 )
 _STAGE_RANK = {"metric": 0, "log": 1, "trace": 2, "deploy": 3, "diff": 4}
 _BEFORE = {
@@ -38,7 +39,7 @@ _BEFORE = {
     "diff": ("metric", "log", "deploy"),
 }
 _ORDER_TEXT = {
-    "metric": "Read the metric first.",
+    "metric": "Read latency and the error rate first.",
     "log": "Read the logs after the metric and before commits.",
     "deploy": "List commits after the logs and before the diff.",
     "diff": "Read the diff after the commits.",
@@ -61,12 +62,13 @@ Sources you can call:
 {sources}
 
 These sources are different questions. Use each listed source before you decide the cause.
-Call them in this order when they are listed: the metric, then every log source, then commits, then the diff.
+Call them in this order when they are listed: latency and the error rate, then every log source, then commits, then the diff.
 A tool refuses a later step until those earlier steps have been called. Skip a step that is not listed.
+If a metric tool says the rate was not queried, leave it unstated. Do not invent one.
 A trace waits until the logs have been read.
 Read logs from every log source. One source being empty does not settle the others.
 When a change source is listed, read recent changes before you name a cause.
-When a metric source is listed, read it before you describe the impact.
+When a metric source is listed, read latency and the error rate before you describe the impact.
 When a trace source is listed, pass a trace id or a log line that contains one. The result names the span that line joins.
 When another service is on this case, read that service too. Its logs or its deploy can explain this one.
 After a line names a version, a status code, a host, or a sharper error, look that up if you have not already.
@@ -120,6 +122,24 @@ def source_lines(settings: Settings) -> tuple[str, ...]:
         if search.label in seen:
             continue
         seen.add(search.label)
+        if search.label in {
+            "query_local_latency",
+            "query_datadog_metric",
+        }:
+            lines.append(
+                f"- {search.label}: {connector.title}, latency. "
+                "This is not a log search. Read it before the logs."
+            )
+            continue
+        if search.label in {
+            "query_local_error_rate",
+            "query_datadog_error_rate",
+        }:
+            lines.append(
+                f"- {search.label}: {connector.title}, error rate. "
+                "This is not a log search. If it was not queried, do not invent a rate."
+            )
+            continue
         if search.label == "read_trace":
             lines.append(
                 f"- {search.label}: {connector.title}, one trace. "
@@ -308,7 +328,7 @@ def uncovered(store: EvidenceStore, services: tuple[str, ...], settings: Setting
     parts: list[str] = []
     if missed:
         parts.append("You have not called " + ", ".join(missed) + ".")
-        parts.append("Call a metric, then the logs, then commits, then the diff.")
+        parts.append("Call latency and the error rate, then the logs, then commits, then the diff.")
     if unread:
         parts.append("You have not read " + ", ".join(unread) + ".")
     parts.append("Look at those, then revise the note.")

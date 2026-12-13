@@ -26,6 +26,7 @@ def test_the_prompt_names_the_services_and_the_sources():
     assert "list_recent_commits" in text
     assert "every log source" in text
     assert "then the diff" in text
+    assert "error rate" in text
     assert "You can only read." in text
     assert "evidence id" in text
     assert "last step" in text
@@ -100,8 +101,9 @@ def test_a_later_step_waits_until_the_earlier_one_was_called(tmp_path):
     store = CaseStore(tmp_path / "case")
     budget = SearchBudget(4)
     tools = search_tools(settings, store, ("checkout-api",), None, budget)
-    metric, _datadog, logs, commits, diff = tools
+    error_rate, metric, _datadog, logs, commits, diff = tools
 
+    assert "query_datadog_error_rate" in logs(service="checkout-api", query="timeout")
     assert "query_datadog_metric" in logs(service="checkout-api", query="timeout")
     assert "query_datadog_metric" in commits(service="checkout-api")
     assert "query_datadog_metric" in diff(service="checkout-api", query="abc1234")
@@ -109,6 +111,7 @@ def test_a_later_step_waits_until_the_earlier_one_was_called(tmp_path):
     assert store.list() == []
     assert "gh-secret-token" not in logs(service="checkout-api", query="timeout")
 
+    store.add("symptom", "Datadog error rate was not queried.", "query_datadog_error_rate")
     store.add("symptom", "Datadog last=1 peak=2", "query_datadog_metric")
     found = logs(service="checkout-api", query="timeout")
     assert "vault" in found
@@ -118,6 +121,7 @@ def test_a_later_step_waits_until_the_earlier_one_was_called(tmp_path):
     assert "list_recent_commits" in diff(service="checkout-api", query="abc1234")
     assert budget.used == 1
     assert metric.__name__ == "query_datadog_metric"
+    assert error_rate.__name__ == "query_datadog_error_rate"
 
 
 def test_logs_wait_for_the_local_metric(tmp_path):
@@ -138,14 +142,19 @@ def test_logs_wait_for_the_local_metric(tmp_path):
     )
     store = CaseStore(tmp_path / "case")
     budget = SearchBudget(4)
-    metric, logs = search_tools(settings, store, ("checkout-api",), None, budget)
-    assert "query_local_metric" in logs(service="checkout-api", query="timeout")
+    error_rate, latency, logs = search_tools(settings, store, ("checkout-api",), None, budget)
+    refused = logs(service="checkout-api", query="timeout")
+    assert "query_local_latency" in refused
+    assert "query_local_error_rate" in refused
     assert budget.used == 0
     assert store.list() == []
-    found = metric(service="checkout-api")
+    missing = error_rate(service="checkout-api")
+    assert "No error_rate points for checkout-api." in missing
+    assert "8%" not in missing
+    found = latency(service="checkout-api")
     assert "last=3010" in found
     assert "peak=3010" in found
-    assert budget.used == 1
+    assert budget.used == 2
     assert "vault" in logs(service="checkout-api", query="timeout")
 
 

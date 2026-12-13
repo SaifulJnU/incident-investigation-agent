@@ -9,6 +9,7 @@ import pytest
 from incident_investigation_agent.core.config import Settings, enabled_connectors
 from incident_investigation_agent.infrastructure.connectors.cloudwatch import search_cloudwatch_logs
 from incident_investigation_agent.infrastructure.connectors.datadog import (
+    query_datadog_error_rate,
     query_datadog_metric,
     search_datadog_logs,
 )
@@ -20,7 +21,11 @@ from incident_investigation_agent.infrastructure.connectors.http import (
 )
 from incident_investigation_agent.infrastructure.connectors.loki import search_loki_logs
 from incident_investigation_agent.infrastructure.connectors.local_logs import search_local_logs
-from incident_investigation_agent.infrastructure.connectors.local_metrics import query_local_metric
+from incident_investigation_agent.infrastructure.connectors.local_metrics import (
+    query_local_error_rate,
+    query_local_latency,
+    query_local_metric,
+)
 from incident_investigation_agent.infrastructure.connectors.mcp import search_mcp
 from incident_investigation_agent.infrastructure.connectors.registry import connector_tools
 
@@ -62,14 +67,16 @@ def test_the_checkout_metric_repeats_the_latency_on_the_sample_log():
     ]
     metric = Path("examples/metrics/checkout-api/metric.txt").read_text(encoding="utf-8")
     assert metric.strip() == "\n".join(f"{stamp} latency_ms {value}" for stamp, value in points)
-    text = query_local_metric(_settings(metric_dir=Path("examples/metrics")), "checkout-api")
+    settings = _settings(metric_dir=Path("examples/metrics"))
+    text = query_local_latency(settings, "checkout-api")
     assert text == (
         "2026-09-22T13:58:01Z local metric checkout-api latency_ms=140\n"
         "2026-09-22T14:03:15Z local metric checkout-api latency_ms=3010 last=3010 peak=3010"
     )
-    assert query_local_metric(_settings(metric_dir=Path("examples/metrics")), "payments-api") == (
-        "No local metric for payments-api."
-    )
+    rate = query_local_error_rate(settings, "checkout-api")
+    assert rate == "No error_rate points for checkout-api."
+    assert "8" not in rate
+    assert query_local_metric(settings, "payments-api") == "No local metric for payments-api."
 
 
 def test_a_local_metric_stays_inside_the_service_and_skips_a_bad_point(tmp_path):
@@ -115,6 +122,7 @@ def test_prod_enables_company_connectors():
         "search_cloudwatch",
         "search_datadog",
         "query_datadog_metric",
+        "query_datadog_error_rate",
         "search_loki",
         "list_recent_commits",
         "read_commit_diff",
@@ -321,6 +329,33 @@ def test_datadog_metric_refuses_a_query_that_names_another_service(monkeypatch):
     )
     refused = query_datadog_metric(other, "checkout-api")
     assert refused == "Datadog metric query reads another service, so it was not called."
+
+
+def test_an_unset_datadog_error_rate_is_not_invented(monkeypatch):
+    def fake(url, method="GET", headers=None, payload=None, timeout=15):
+        raise AssertionError(url)
+
+    monkeypatch.setattr(
+        "incident_investigation_agent.infrastructure.connectors.datadog.request_json",
+        fake,
+    )
+    settings = _settings(
+        app_env="prod",
+        datadog_api_key="secret-key",
+        datadog_app_key="secret-app",
+    )
+    assert query_datadog_error_rate(settings, "checkout-api") == (
+        "Datadog error rate was not queried. Set DATADOG_ERROR_METRIC."
+    )
+    named = _settings(
+        app_env="prod",
+        datadog_api_key="secret-key",
+        datadog_app_key="secret-app",
+        datadog_error_metric="sum:errors{service:payments-api}.as_count()",
+    )
+    refused = query_datadog_error_rate(named, "checkout-api")
+    assert "was not called" in refused
+    assert "payments-api" not in refused
 
 
 def test_datadog_metric_names_an_unset_query():
