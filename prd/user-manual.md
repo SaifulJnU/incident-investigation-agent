@@ -84,7 +84,7 @@ A finished run stores the input and output tokens when the model reports them. S
 
 A Datadog, Loki, or GitHub call that is rate limited waits once, at most 2 seconds, and tries again. If it is still limited, the case says that source was rate limited. The response body is not stored.
 
-The worker refuses a tool that skips ahead. The order is latency and the error rate, then the logs, then commits, then the diff. A source that is not enabled is skipped. A refused step does not count as a search.
+The worker refuses a tool that skips ahead. The order is latency and the error rate, then the logs, then commits, then the pull request, then the diff. A pull request is read by commit sha. The tool does not open or change one. A source that is not enabled is skipped. A refused step does not count as a search.
 
 Local compose also reads `examples/metrics`. The checkout file repeats the `latency_ms` values already on the sample log. The case stores last and peak from those points. A service with no file is told there is no local metric. That is not stored as zero. The error-rate call is separate. The checkout file has no `error_rate` series, so the case says the rate was not read. It does not invent one.
 

@@ -26,6 +26,7 @@ def test_the_prompt_names_the_services_and_the_sources():
     assert "list_recent_commits" in text
     assert "every log source" in text
     assert "then the diff" in text
+    assert "pull request" in text
     assert "error rate" in text
     assert "You can only read." in text
     assert "evidence id" in text
@@ -101,11 +102,12 @@ def test_a_later_step_waits_until_the_earlier_one_was_called(tmp_path):
     store = CaseStore(tmp_path / "case")
     budget = SearchBudget(4)
     tools = search_tools(settings, store, ("checkout-api",), None, budget)
-    error_rate, metric, _datadog, logs, commits, diff = tools
+    error_rate, metric, _datadog, logs, commits, pull, diff = tools
 
     assert "query_datadog_error_rate" in logs(service="checkout-api", query="timeout")
     assert "query_datadog_metric" in logs(service="checkout-api", query="timeout")
     assert "query_datadog_metric" in commits(service="checkout-api")
+    assert "query_datadog_metric" in pull(service="checkout-api", query="abc1234")
     assert "query_datadog_metric" in diff(service="checkout-api", query="abc1234")
     assert budget.used == 0
     assert store.list() == []
@@ -118,10 +120,12 @@ def test_a_later_step_waits_until_the_earlier_one_was_called(tmp_path):
     assert budget.used == 1
 
     store.add("log", "Datadog checkout-api: no lines.", "search_datadog")
+    assert "list_recent_commits" in pull(service="checkout-api", query="abc1234")
     assert "list_recent_commits" in diff(service="checkout-api", query="abc1234")
     assert budget.used == 1
     assert metric.__name__ == "query_datadog_metric"
     assert error_rate.__name__ == "query_datadog_error_rate"
+    assert pull.__name__ == "read_pull_request"
 
 
 def test_logs_wait_for_the_local_metric(tmp_path):

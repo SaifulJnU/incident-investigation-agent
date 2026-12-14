@@ -26,22 +26,24 @@ from incident_investigation_agent.services.timeline import events_from, gap_sent
 
 NUDGE = (
     "You have not looked at a source yet. Call them in order: latency and the error rate, "
-    "then every log source, then commits, then the diff. A later step is refused until the "
-    "earlier one has been called. Do not invent an error rate a tool did not return. Read "
-    "another service on this case when one is named. Then write the note."
+    "then every log source, then commits, then the pull request, then the diff. A later step "
+    "is refused until the earlier one has been called. Do not invent an error rate a tool did "
+    "not return. Read another service on this case when one is named. Then write the note."
 )
-_STAGE_RANK = {"metric": 0, "log": 1, "trace": 2, "deploy": 3, "diff": 4}
+_STAGE_RANK = {"metric": 0, "log": 1, "trace": 2, "deploy": 3, "pr": 4, "diff": 5}
 _BEFORE = {
     "metric": (),
     "log": ("metric",),
     "trace": ("metric", "log"),
     "deploy": ("metric", "log"),
+    "pr": ("metric", "log", "deploy"),
     "diff": ("metric", "log", "deploy"),
 }
 _ORDER_TEXT = {
     "metric": "Read latency and the error rate first.",
     "log": "Read the logs after the metric and before commits.",
-    "deploy": "List commits after the logs and before the diff.",
+    "deploy": "List commits after the logs and before the pull request and the diff.",
+    "pr": "Read the pull request after the commits.",
     "diff": "Read the diff after the commits.",
 }
 _LIMIT = "This run reached its search limit. Write the note from the lines you already have."
@@ -62,7 +64,7 @@ Sources you can call:
 {sources}
 
 These sources are different questions. Use each listed source before you decide the cause.
-Call them in this order when they are listed: latency and the error rate, then every log source, then commits, then the diff.
+Call them in this order when they are listed: latency and the error rate, then every log source, then commits, then the pull request, then the diff.
 A tool refuses a later step until those earlier steps have been called. Skip a step that is not listed.
 If a metric tool says the rate was not queried, leave it unstated. Do not invent one.
 A trace waits until the logs have been read.
@@ -78,7 +80,8 @@ You can only read. You cannot restart, roll back, deploy, commit, or push.
 A tool result ends with an evidence id. Put that id on the leading cause, and on the alternative when that result supports the sentence.
 Cite only an evidence id a tool returned. A cause with no evidence id has to say the evidence is missing.
 Your last step returns the investigation report. The leading cause needs an evidence id. A report without one is rejected, and the labeled lines are stored instead. An empty note fails the run.
-When a commit sha is listed, read that commit's diff and pass the sha as the query.
+When a commit sha is listed, read that commit's pull request and its diff, and pass the sha as the query.
+You can only read a pull request. You cannot open, merge, or change one.
 When a computed gap sentence is given, quote that sentence. Do not write a different gap.
 Do not say the cause is confirmed.
 
@@ -138,6 +141,12 @@ def source_lines(settings: Settings) -> tuple[str, ...]:
             lines.append(
                 f"- {search.label}: {connector.title}, error rate. "
                 "This is not a log search. If it was not queried, do not invent a rate."
+            )
+            continue
+        if search.label == "read_pull_request":
+            lines.append(
+                f"- {search.label}: {connector.title}, the pull request for one commit. "
+                "Pass the commit sha. Read-only. This is not a log search."
             )
             continue
         if search.label == "read_trace":
@@ -267,6 +276,8 @@ def _stage(search: Search) -> str:
     """Where this call sits. The metric is first and the diff is last."""
     if search.label == "read_commit_diff":
         return "diff"
+    if search.label == "read_pull_request":
+        return "pr"
     if search.label == "list_recent_commits":
         return "deploy"
     if search.label == "read_trace":
@@ -277,7 +288,7 @@ def _stage(search: Search) -> str:
 
 
 def _in_order(settings: Settings):
-    """Enabled searches, metric then logs then a trace then commits then the diff."""
+    """Enabled searches, metric then logs then a trace then commits then the pull then the diff."""
     rows = []
     for connector in ordered(enabled_connectors(settings.app_env, settings.connectors)):
         for search in connector.searches:
@@ -328,7 +339,9 @@ def uncovered(store: EvidenceStore, services: tuple[str, ...], settings: Setting
     parts: list[str] = []
     if missed:
         parts.append("You have not called " + ", ".join(missed) + ".")
-        parts.append("Call latency and the error rate, then the logs, then commits, then the diff.")
+        parts.append(
+            "Call latency and the error rate, then the logs, then commits, then the pull request, then the diff."
+        )
     if unread:
         parts.append("You have not read " + ", ".join(unread) + ".")
     parts.append("Look at those, then revise the note.")
@@ -360,7 +373,7 @@ def _search_tool(
         "    service: The owning service, or a related service named on this case.\n"
     )
     if search.repeats:
-        if search.label == "read_commit_diff":
+        if search.label in {"read_commit_diff", "read_pull_request"}:
             chosen.__doc__ += "    query: The commit sha. Read-only.\n"
         elif search.label == "read_trace":
             chosen.__doc__ += "    query: A trace id, or a log line that contains trace=<id>.\n"

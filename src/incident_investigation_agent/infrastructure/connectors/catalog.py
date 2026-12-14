@@ -198,6 +198,13 @@ def _builtins() -> tuple[Connector, ...]:
                     span_unit="hours",
                 ),
                 Search(
+                    "read_pull_request",
+                    "change",
+                    "Pull request read failed",
+                    _word("github", "read_pull", timed=False),
+                    words=False,
+                ),
+                Search(
                     "read_commit_diff",
                     "change",
                     "Commit diff failed",

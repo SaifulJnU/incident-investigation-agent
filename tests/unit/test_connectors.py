@@ -13,7 +13,7 @@ from incident_investigation_agent.infrastructure.connectors.datadog import (
     query_datadog_metric,
     search_datadog_logs,
 )
-from incident_investigation_agent.infrastructure.connectors.github import list_commits
+from incident_investigation_agent.infrastructure.connectors.github import list_commits, read_pull
 from incident_investigation_agent.infrastructure.connectors.http import (
     ConnectorError,
     RateLimited,
@@ -125,6 +125,7 @@ def test_prod_enables_company_connectors():
         "query_datadog_error_rate",
         "search_loki",
         "list_recent_commits",
+        "read_pull_request",
         "read_commit_diff",
     ]
 
@@ -413,6 +414,51 @@ def test_github_uses_the_org_and_hides_the_token(monkeypatch):
 def test_github_names_the_missing_token():
     result = list_commits(_settings(app_env="prod", github_org="acme"), "checkout-api")
     assert result == "GitHub is not configured. Set GITHUB_TOKEN."
+
+
+def test_a_pull_request_is_read_for_one_commit(monkeypatch):
+    seen = {}
+
+    def fake(url, method="GET", headers=None, payload=None, timeout=15):
+        seen["url"] = url
+        seen["auth"] = headers["Authorization"]
+        return [
+            {
+                "number": 17,
+                "title": "set the database pool size to 2",
+                "state": "closed",
+                "merged_at": "2026-09-22T14:01:50Z",
+            }
+        ]
+
+    monkeypatch.setattr(
+        "incident_investigation_agent.infrastructure.connectors.github.request_json",
+        fake,
+    )
+    settings = _settings(app_env="prod", github_token="gh-secret", github_org="acme")
+    result = read_pull(settings, "payments-api", "abc1234")
+    assert "/repos/acme/payments-api/commits/abc1234/pulls" in seen["url"]
+    assert seen["auth"] == "Bearer gh-secret"
+    assert result == (
+        "acme/payments-api #17 merged 2026-09-22T14:01:50Z set the database pool size to 2"
+    )
+    assert "gh-secret" not in result
+
+
+def test_the_sample_pull_request_matches_the_sample_commit():
+    settings = _settings(app_env="local", change_dir=Path("examples/changes"))
+    text = read_pull(settings, "payments-api", "abc1234")
+    assert text == (
+        "local/payments-api #17 merged 2026-09-22T14:01:50Z set the database pool size to 2"
+    )
+    assert read_pull(settings, "checkout-api", "abc1234") == (
+        "No pull request for abc1234 on checkout-api."
+    )
+    assert read_pull(
+        _settings(app_env="prod", github_org="acme"),
+        "payments-api",
+        "abc1234",
+    ) == "GitHub is not configured. Set GITHUB_TOKEN."
 
 
 class _Body:

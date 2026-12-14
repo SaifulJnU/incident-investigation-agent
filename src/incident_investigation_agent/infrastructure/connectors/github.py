@@ -37,6 +37,15 @@ def tools_for(settings: Settings, service: str | None):
         return list_commits(settings, service, limit)
 
     @tool
+    def read_pull_request(sha: str) -> str:
+        """Read the pull request that contains one commit. Read-only.
+
+        Args:
+            sha: The commit sha from the commit list
+        """
+        return read_pull(settings, service, sha)
+
+    @tool
     def read_commit_diff(sha: str) -> str:
         """Read the changed lines of one commit. Read-only.
 
@@ -45,7 +54,7 @@ def tools_for(settings: Settings, service: str | None):
         """
         return read_commit(settings, service, sha)
 
-    return [list_recent_commits, read_commit_diff]
+    return [list_recent_commits, read_pull_request, read_commit_diff]
 
 
 def list_commits(
@@ -175,6 +184,69 @@ def read_commit(
     return text
 
 
+def read_pull(
+    settings: Settings,
+    service: str | None,
+    sha: str,
+    limit: int = 20,
+    started_at: datetime | None = None,
+) -> str:
+    """The pull requests that contain this commit. Does not open or change one."""
+    del limit, started_at
+    scoped = require_service(service)
+    if scoped is None:
+        return "No service is set on this case, so the pull request was not read."
+    commit = sha.strip()
+    if not _SHA.fullmatch(commit):
+        return "Commit sha must be 7 to 40 hex characters."
+    if not settings.github_token:
+        if settings.app_env == "local":
+            return _local_pull(settings, scoped, commit)
+        return "GitHub is not configured. Set GITHUB_TOKEN."
+    if not _API.fullmatch(settings.github_api_url):
+        return "GITHUB_API_URL must be an https API host, such as https://api.github.com."
+    repo = _repo(settings, scoped)
+    if repo is None:
+        return "GitHub has no repository for this service. Set GITHUB_ORG or GITHUB_REPOS."
+    url = f"{settings.github_api_url}/repos/{repo}/commits/{commit}/pulls"
+    headers = {
+        "Authorization": f"Bearer {settings.github_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    try:
+        body = request_json(url, headers=headers, timeout=settings.connector_timeout_seconds)
+    except RateLimited:
+        return "GitHub was rate limited, so this query was not finished."
+    except ConnectorError as exc:
+        return f"GitHub pull request read failed for {repo} {commit}: {exc}"
+    if not isinstance(body, list) or not body:
+        return f"No pull request for {commit} on {repo}."
+    lines: list[str] = []
+    for item in body[:5]:
+        if not isinstance(item, dict):
+            continue
+        number = item.get("number")
+        if not isinstance(number, int) or number < 1:
+            continue
+        title = str(item.get("title") or "").splitlines()[0][:200]
+        state = str(item.get("state") or "").lower()
+        merged = str(item.get("merged_at") or "").strip()
+        if merged:
+            when = f"merged {merged}"
+        elif state == "open":
+            when = "open"
+        elif state:
+            when = state
+        else:
+            when = "unknown"
+        line = f"{repo} #{number} {when} {title}".strip()
+        lines.append(line)
+    if not lines:
+        return f"No pull request for {commit} on {repo}."
+    return "\n".join(lines)
+
+
 def _local_commits(settings: Settings, service: str) -> str:
     path = _safe(settings, service, "commits.txt")
     if path is None or not path.is_file():
@@ -193,6 +265,19 @@ def _local_diff(settings: Settings, service: str, sha: str) -> str:
     if path is None:
         return f"No diff for {sha} on {service}."
     return _cap(path.read_text(encoding="utf-8").strip())
+
+
+def _local_pull(settings: Settings, service: str, sha: str) -> str:
+    path = _safe(settings, service, f"{sha}.pr.txt")
+    if path is None or not path.is_file():
+        short = _safe(settings, service, f"{sha[:7]}.pr.txt")
+        path = short if short is not None and short.is_file() else None
+    if path is None:
+        return f"No pull request for {sha} on {service}."
+    lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not lines:
+        return f"No pull request for {sha} on {service}."
+    return "\n".join(lines[:5])
 
 
 def _safe(settings: Settings, service: str, name: str) -> Path | None:

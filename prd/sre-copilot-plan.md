@@ -12,8 +12,8 @@ Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 29 | The behavior is in this repository and is what a run does today |
-| Partial | 5 | A weaker version exists. The spec's version is still to build |
+| Done | 30 | The behavior is in this repository and is what a run does today |
+| Partial | 4 | A weaker version exists. The spec's version is still to build |
 | Not started | 1 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
 
@@ -40,7 +40,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | A person marks mitigated or resolved. The agent does not | status routes, console |
 | Production login is OIDC. Access is the services on the token, plus an admin role | `infrastructure/auth.py` |
 | Model plug: Ollama, Amazon Bedrock, and OpenRouter for this laptop | `infrastructure/llm.py` |
-| Connectors exist for CloudWatch, Datadog logs, one Datadog metric, Loki, GitHub commits, one capped commit diff, local files, one HTTP search, and one MCP search | `infrastructure/connectors/` |
+| Connectors exist for CloudWatch, Datadog logs, one Datadog metric, Loki, GitHub commits, one pull request for a commit, one capped commit diff, local files, one HTTP search, and one MCP search | `infrastructure/connectors/` |
 | A trace id is read, and a log line that contains one is joined to its span. Local files are used when `TRACE_URL` is empty | `infrastructure/connectors/traces.py`, `examples/traces` |
 | The last step of a run returns a report object. A leading cause without an evidence id is rejected. Invalid text is still stored as the note, and an empty note fails the run | `services/report.py` |
 | A case has three screens: Overview, Steps, and Evidence. Steps updates while a run is going. Evidence can be filtered, and a step can open the row it stored | `web/src/IncidentSheet.tsx` |
@@ -49,6 +49,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | A Datadog, Loki, or GitHub call that is rate limited waits once, at most 2 seconds, and tries again. A second limit is stored as a sentence. The response body is not kept | `infrastructure/connectors/http.py` |
 | A later tool is refused until the metric, the logs, the commits, and the diff have been called, in that order. A source that is not enabled is skipped. The refusal does not count as a search | `services/agent.py` |
 | The checkout sample metric repeats the `latency_ms` values already on the sample log. Last and peak are computed from that file. A service with no file is told there is no local metric | `examples/metrics`, `connectors/local_metrics.py` |
+| A pull request for one commit is read by sha. Local compose reads `examples/changes`. The tool does not open, merge, or change a pull request | `connectors/github.py`, `examples/changes` |
 | Tool timestamps become UTC timeline events. The gap between a commit and the first error after it is computed, and a different gap is dropped from the note | `timeline_events`, `services/timeline.py` |
 | React console: sign-in, case list, case sheet, Investigate, evidence, status | `web/src` |
 | Local stack, migrations, tests on GitHub Actions, and Prometheus text at `/metrics` | Compose, Alembic, `.github/workflows/tests.yml` |
@@ -59,7 +60,6 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 
 | Spec item | What exists | What is missing |
 | --- | --- | --- |
-| GitHub | Commit sha, time, subject, and a capped diff for one commit. Local compose reads `examples/changes` when no token is set | No pull request |
 | Metrics | Latency and the error rate are both called before logs. `DATADOG_METRIC` and `DATADOG_ERROR_METRIC` are those queries. An unset query is stored as not queried. The checkout file has latency points and no error rate | Local compose does not run Datadog |
 | Service relationships | The case names related services the caller may read. `payments-api` has a sample log | No dependency map. Do not infer one from service names |
 | Audit | Status changes record actor and time. Tool steps record the name, arguments, status, and error | The model transcript is still not stored |
@@ -177,7 +177,7 @@ Done when the evaluation command prints those scores for the twenty cases, and t
 
 Accurate today:
 
-"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. The last step returns a report object, and a leading cause without an evidence id is rejected. Invalid model text is still stored as the note. When traces are enabled, it reads a trace id and joins a log line to a span. Local files are used when TRACE_URL is empty. Each investigation is an OpenTelemetry span. A tool call and a model turn are child spans. The query and the note stay off the span. Spans are exported when OTEL_EXPORTER_OTLP_ENDPOINT is set. A finished run stores the input and output tokens when the provider reports them, and a dollar cost when the per-million rates are set. A missing count does not get an invented cost. A Datadog, Loki, or GitHub call that is rate limited waits once, at most 2 seconds, and a second limit is stored without the response body. A tool that skips ahead is refused: latency and the error rate, then the logs, then commits, then the diff. A source that is not enabled is skipped. Local compose reads a checkout latency file. Last and peak are the `latency_ms` values already on the sample log. A service with no file has no metric. Latency and the error rate are both called before logs. An unset error rate is stored as not queried, and the checkout sample does not invent one. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
+"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. The last step returns a report object, and a leading cause without an evidence id is rejected. Invalid model text is still stored as the note. When traces are enabled, it reads a trace id and joins a log line to a span. Local files are used when TRACE_URL is empty. Each investigation is an OpenTelemetry span. A tool call and a model turn are child spans. The query and the note stay off the span. Spans are exported when OTEL_EXPORTER_OTLP_ENDPOINT is set. A finished run stores the input and output tokens when the provider reports them, and a dollar cost when the per-million rates are set. A missing count does not get an invented cost. A Datadog, Loki, or GitHub call that is rate limited waits once, at most 2 seconds, and a second limit is stored without the response body. A tool that skips ahead is refused: latency and the error rate, then the logs, then commits, then the pull request, then the diff. A pull request is read by commit sha and is not opened or changed. A source that is not enabled is skipped. Local compose reads a checkout latency file. Last and peak are the `latency_ms` values already on the sample log. A service with no file has no metric. Latency and the error rate are both called before logs. An unset error rate is stored as not queried, and the checkout sample does not invent one. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
 
 Not accurate today:
 
