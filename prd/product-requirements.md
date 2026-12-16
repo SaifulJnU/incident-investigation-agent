@@ -73,6 +73,7 @@ Intake plugins, later: a person can open a case by hand today. Slack and PagerDu
 
 - A person must present a bearer token. Without one, case routes return 401.
 - A person can open a case with a title, service, severity (`sev1` to `sev4`), start time, and a description of what happened, when that service is in their grant. They may also name up to `MAX_RELATED_SERVICES` related services (4 unless the environment says otherwise). Each related name must be on the token. The owner name is the case service.
+- `SERVICE_DEPENDENCIES` is a company-supplied map, such as `checkout-api=payments-api`. Names are never inferred from the service string. The console can suggest those dependencies when opening a case. A dependency is searchable only when it is named on the case.
 - Opening a case for another service returns 403. Reading another service's case returns 404.
 - A case has a status: open, investigating, mitigated, resolved.
 - The case list returns at most 50 cases, newest start time first. When more exist, the response names the start time and id of the last case. The next request passes those as `before` and `before_id`. Counts on the filters still cover every case in the grant.

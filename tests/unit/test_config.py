@@ -26,6 +26,14 @@ def test_datadog_metric_comes_from_the_environment(monkeypatch):
     assert settings.datadog_metric == "sum:errors{service:SERVICE}.as_count()"
 
 
+def test_service_dependencies_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "oidc")
+    monkeypatch.setenv("OIDC_ISSUER", "https://login.example.com")
+    monkeypatch.setenv("SERVICE_DEPENDENCIES", "checkout-api=payments-api")
+    settings = Settings.from_env()
+    assert settings.service_dependencies == (("checkout-api", ("payments-api",)),)
+
+
 def test_prod_uses_company_log_sources(monkeypatch):
     monkeypatch.setenv("APP_ENV", "prod")
     monkeypatch.delenv("CONNECTORS", raising=False)

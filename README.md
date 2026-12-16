@@ -30,7 +30,7 @@ On 4 December 2026, `python -m incident_investigation_agent.eval --local` search
 | Time to a note | Each run moves from queued to running to completed or failed, with a start and a finish |
 | Cost | Input and output tokens when the model reports them. A dollar cost when the per-million rates are set. No tokens means no cost |
 | Who acted | Each status change keeps the name and login. The case also stores the latest opener, mitigator, and resolver |
-| Scope | One owning service per case. Up to four related services, each one on the token. A checkout case cannot read payments logs unless payments is named and granted |
+| Scope | One owning service per case. Up to four related services, each one on the token. `SERVICE_DEPENDENCIES` is a company-supplied map and is not inferred from names. A checkout case cannot read payments logs unless payments is named and granted |
 | Outcome | Open, investigating, mitigated, or resolved, with counts on the case list |
 | Evidence | Symptoms, log lines, timeline entries, changes, and hypotheses, kept apart from the prose note |
 
@@ -54,7 +54,7 @@ Severity is `sev1` through `sev4`. Paging stays in the existing alert tool.
 | Probes | `/api/live` is 200 when the process is up. `/api/ready` is 503 while it waits on the database. `/api/health` reports the worker down only when every heartbeat is missing or stale, and it says how many heartbeats are fresh. `/api/metrics` counts the queue and the fresh workers, and it does not include case text. `/metrics` repeats those counts as Prometheus text |
 | Case list | 50 cases a page, newest start first. Older cases loads the next page. A stored finding is at most 2000 characters |
 | Case page | The incident note sits under the brief, with how long it took. Below the record, each hypothesis is shown beside the evidence it cites. The record lists status, evidence, and each note in time order |
-| Tests | 246 automated tests for access, connectors, the API, the worker, and the command line |
+| Tests | 250 automated tests for access, connectors, the API, the worker, and the command line |
 | Stack | Python, FastAPI, Postgres, Alembic, React |
 
 ## Run it

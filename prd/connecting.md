@@ -26,6 +26,14 @@ CONNECTORS=cloudwatch,github
 | An MCP tool server | `mcp` | `MCP_URL`, `MCP_TOOLS=checkout-api=search_checkout`. `MCP_TOKEN` when the server requires one. |
 | A search API | `http` | `HTTP_URL`, `HTTP_TOKEN`, `HTTP_QUERY`. See below. |
 
+`SERVICE_DEPENDENCIES` is optional company config. Use `owner=dependency` pairs, and `|` for more than one dependency on the same owner:
+
+```text
+SERVICE_DEPENDENCIES=checkout-api=payments-api|catalog-api,payments-api=vault
+```
+
+Those edges are not inferred from service names. The case still has to name a related service before the agent can search it. `/api/auth/me` returns only the edges the caller may open.
+
 The model is a separate plug: `MODEL_PROVIDER=ollama` or `MODEL_PROVIDER=bedrock`. Production login is `AUTH_MODE=oidc`. `AUTH_MODE=dev` is refused when `APP_ENV=prod`.
 
 ## A search API you already have

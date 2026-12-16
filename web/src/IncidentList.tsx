@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   createIncident,
+  currentCaller,
   incidentCounts,
   listIncidents,
   type CaseStatus,
@@ -73,10 +74,17 @@ export function IncidentList() {
   const [summary, setSummary] = useState("");
   const [severity, setSeverity] = useState<Severity>("sev2");
   const [startedAt, setStartedAt] = useState("");
+  const [dependencies, setDependencies] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    currentCaller()
+      .then((caller) => setDependencies(caller.dependencies || {}))
+      .catch(() => setDependencies({}));
   }, []);
 
   useEffect(() => {
@@ -171,10 +179,17 @@ export function IncidentList() {
     }
   }
 
+  function suggestRelated(owner: string) {
+    const names = dependencies[owner] || [];
+    if (names.length) {
+      setRelated(names.join(", "));
+    }
+  }
+
   function useSample() {
     setTitle(SAMPLE.title);
     setService(SAMPLE.service);
-    setRelated("payments-api");
+    setRelated((dependencies[SAMPLE.service] || ["payments-api"]).join(", "));
     setSummary(SAMPLE.summary);
     setSeverity(SAMPLE.severity);
     setStartedAt(SAMPLE.started_at);
@@ -197,7 +212,15 @@ export function IncidentList() {
           <div className="field-row">
             <label>
               Service
-              <input value={service} onChange={(event) => setService(event.target.value)} required />
+              <input
+                value={service}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setService(next);
+                  suggestRelated(next.trim());
+                }}
+                required
+              />
             </label>
             <label>
               Severity

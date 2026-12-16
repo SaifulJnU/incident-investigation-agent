@@ -73,6 +73,8 @@ services:
       AUTH_MODE: dev
       DEV_AUTH_SECRET: local-dev-only-not-for-production-use
       DEV_USERS: oncall|On-call engineer|checkout-api,payments-api|oncall-local;platform|Platform owner|*|platform-local
+      # Company-supplied edges only. Names are never inferred from the service string.
+      SERVICE_DEPENDENCIES: checkout-api=payments-api
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

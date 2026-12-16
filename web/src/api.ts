@@ -242,6 +242,7 @@ export interface Caller {
   name: string;
   services: string[];
   allows_all: boolean;
+  dependencies: Record<string, string[]>;
 }
 
 export function authConfig(): Promise<AuthConfig> {

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from incident_investigation_agent.api.dependencies import get_principal
 from incident_investigation_agent.core.config import Settings
 from incident_investigation_agent.domain.access import Principal
+from incident_investigation_agent.domain.dependencies import granted_dependencies
 from incident_investigation_agent.infrastructure.auth import (
     AuthError,
     issue_dev_token,
@@ -71,10 +72,15 @@ def dev_token(body: DevLogin, request: Request):
 
 
 @router.get("/api/auth/me")
-def me(principal: Principal = Depends(get_principal)):
+def me(request: Request, principal: Principal = Depends(get_principal)):
+    settings = _settings(request)
     return {
         "subject": principal.subject,
         "name": principal.name,
         "services": sorted(principal.services),
         "allows_all": principal.allows_all,
+        "dependencies": granted_dependencies(
+            settings.service_dependencies,
+            principal.may_access,
+        ),
     }

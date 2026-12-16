@@ -20,6 +20,7 @@ def test_the_prompt_names_the_services_and_the_sources():
             "- search_cloudwatch: CloudWatch, logs.",
             "- list_recent_commits: GitHub, recent changes.",
         ),
+        ("- checkout-api depends on payments-api.",),
     )
     assert "checkout-api, payments-api" in text
     assert "search_cloudwatch" in text
@@ -28,6 +29,8 @@ def test_the_prompt_names_the_services_and_the_sources():
     assert "then the diff" in text
     assert "pull request" in text
     assert "error rate" in text
+    assert "checkout-api depends on payments-api" in text
+    assert "not inferred" in text
     assert "You can only read." in text
     assert "evidence id" in text
     assert "last step" in text

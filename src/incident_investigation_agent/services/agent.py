@@ -12,6 +12,7 @@ from strands import Agent, tool
 from strands.types.exceptions import StructuredOutputException
 
 from incident_investigation_agent.core.config import Settings, enabled_connectors
+from incident_investigation_agent.domain.dependencies import dependency_lines
 from incident_investigation_agent.domain.evidence import EVIDENCE_KINDS, EvidenceStore
 from incident_investigation_agent.infrastructure.connectors.catalog import Search, ordered
 from incident_investigation_agent.core.tracing import model_span, set_tool_status, tool_span
@@ -73,6 +74,9 @@ When a change source is listed, read recent changes before you name a cause.
 When a metric source is listed, read latency and the error rate before you describe the impact.
 When a trace source is listed, pass a trace id or a log line that contains one. The result names the span that line joins.
 When another service is on this case, read that service too. Its logs or its deploy can explain this one.
+Configured dependencies (company settings, not inferred from names):
+{dependencies}
+A dependency is searchable only when it is named on this case. Do not invent a dependency that is not listed.
 After a line names a version, a status code, a host, or a sharper error, look that up if you have not already.
 Stop when each listed source has been used for the question in the brief, or when a tool says this run reached its search limit.
 You can only read. You cannot restart, roll back, deploy, commit, or push.
@@ -111,10 +115,15 @@ class SearchBudget:
         return True
 
 
-def agent_prompt(services: tuple[str, ...], sources: tuple[str, ...] = ()) -> str:
+def agent_prompt(
+    services: tuple[str, ...],
+    sources: tuple[str, ...] = (),
+    dependencies: tuple[str, ...] = (),
+) -> str:
     listed = ", ".join(services) if services else "none"
     available = "\n".join(sources) if sources else "- none"
-    return _PROMPT.format(services=listed, sources=available)
+    mapped = "\n".join(dependencies) if dependencies else "- none configured"
+    return _PROMPT.format(services=listed, sources=available, dependencies=mapped)
 
 
 def source_lines(settings: Settings) -> tuple[str, ...]:
@@ -248,7 +257,11 @@ def investigate_case(
         agent = Agent(
             model=build_model(settings, max_tokens=800),
             tools=tools,
-            system_prompt=agent_prompt(services, source_lines(settings)),
+            system_prompt=agent_prompt(
+                services,
+                source_lines(settings),
+                dependency_lines(settings.service_dependencies, services),
+            ),
             callback_handler=None,
             load_tools_from_directory=False,
         )

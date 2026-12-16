@@ -58,6 +58,12 @@ def parse_connectors(raw: str) -> tuple[str, ...]:
     return tuple(names)
 
 
+def _dependencies_env(raw: str, limit: int) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    from incident_investigation_agent.domain.dependencies import parse_dependencies
+
+    return parse_dependencies(raw, limit=limit)
+
+
 def enabled_connectors(app_env: str, connectors: tuple[str, ...]) -> tuple[str, ...]:
     """APP_ENV=prod searches company systems. Anything else searches the log folder.
 
@@ -165,6 +171,7 @@ class Settings:
     max_running_runs: int = 16
     worker_batch: int = 4
     max_related_services: int = 4
+    service_dependencies: tuple[tuple[str, tuple[str, ...]], ...] = ()
     max_connector_calls: int = 48
     openrouter_api_key: str = ""
     openrouter_model: str = "openrouter/free"
@@ -237,6 +244,7 @@ class Settings:
                 )
             if not users:
                 raise ValueError("DEV_USERS is required when AUTH_MODE=dev.")
+        max_related = _int_env("MAX_RELATED_SERVICES", 4, 1, 8)
         return cls(
             model_provider=provider,
             ollama_host=_env("OLLAMA_HOST", "http://localhost:11434"),
@@ -304,7 +312,11 @@ class Settings:
             max_queued_company=_int_env("MAX_QUEUED_COMPANY", 1000, 1, 10000),
             max_running_runs=_int_env("MAX_RUNNING_RUNS", 16, 1, 500),
             worker_batch=_int_env("WORKER_BATCH", 4, 1, 16),
-            max_related_services=_int_env("MAX_RELATED_SERVICES", 4, 1, 8),
+            max_related_services=max_related,
+            service_dependencies=_dependencies_env(
+                _env("SERVICE_DEPENDENCIES", ""),
+                max_related,
+            ),
             max_connector_calls=_int_env("MAX_CONNECTOR_CALLS", 48, 1, 400),
             nats_url=_env("NATS_URL", ""),
             trace_url=_env("TRACE_URL", "").rstrip("/"),
