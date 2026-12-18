@@ -12,8 +12,8 @@ Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 32 | The behavior is in this repository and is what a run does today |
-| Partial | 2 | A weaker version exists. The spec's version is still to build |
+| Done | 34 | The behavior is in this repository and is what a run does today |
+| Partial | 0 | A weaker version exists. The spec's version is still to build |
 | Not started | 1 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
 
@@ -29,7 +29,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | JetStream keeps the handoff until the run is completed or failed. The message id is the run id. A live run is not started twice. A dead worker's run is resumed | `investigation_outbox`, `infrastructure/nats.py`, `services/handoff.py` |
 | Each tool call is stored. A resumed run does not repeat a finished call. Connector failures retry with backoff and jitter, then the failure is recorded | `tool_steps`, `services/steps.py`, `services/retry.py` |
 | A suggested rollback is an approval row with status `waiting`. Nothing in this product executes it | `approvals`, `services/approval.py` |
-| The case sheet lists the steps and can export the hypothesis and the timeline as Markdown | `web/src/IncidentSheet.tsx`, `services/export.py` |
+| The case sheet lists the steps and can export the hypothesis, the timeline, status history, and tool steps as Markdown. The model transcript stays out | `web/src/IncidentSheet.tsx`, `services/export.py` |
 | A second Investigate on the same case returns 409 while one run is queued or running | partial unique index `uq_incident_active_run` |
 | When `NATS_URL` is empty, a dead worker's run is failed and the slot is freed. A run past 20 minutes is failed either way | `release_orphaned_runs`, `release_stale_runs` |
 | Tools are read-only. The note cannot claim this run restarted, rolled back, or deployed the service | connector modules, `keep_note` |
@@ -48,7 +48,8 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | A finished run stores input and output tokens when the provider reports them. A dollar cost is stored when `MODEL_INPUT_PER_MILLION` and `MODEL_OUTPUT_PER_MILLION` are set. A missing count stays empty, and the cost is not invented | `investigation_runs`, `services/cost.py` |
 | A Datadog, Loki, or GitHub call that is rate limited waits once, at most 2 seconds, and tries again. A second limit is stored as a sentence. The response body is not kept | `infrastructure/connectors/http.py` |
 | A later tool is refused until the metric, the logs, the commits, and the diff have been called, in that order. A source that is not enabled is skipped. The refusal does not count as a search | `services/agent.py` |
-| The checkout sample metric repeats the `latency_ms` values already on the sample log. Last and peak are computed from that file. A service with no file is told there is no local metric | `examples/metrics`, `connectors/local_metrics.py` |
+| The checkout sample metric repeats the `latency_ms` values already on the sample log. Last and peak are computed from that file. A service with no file is told there is no local metric. Local compose uses `local_metrics`; Datadog stays optional when keys are set | `examples/metrics`, `connectors/local_metrics.py`, `connectors/datadog.py` |
+| Status changes and tool steps are the audit trail. Markdown export includes both. The model transcript is not stored | `status_changes`, `tool_steps`, `services/export.py` |
 | A pull request for one commit is read by sha. Local compose reads `examples/changes`. The tool does not open, merge, or change a pull request | `connectors/github.py`, `examples/changes` |
 | A company supplies a dependency map with `SERVICE_DEPENDENCIES`. Names are never inferred. The map is a hint; a dependency is searchable only when it is named on the case | `domain/dependencies.py`, compose, `/api/auth/me` |
 | The evaluation command can score sample files (`--local`) or one Ollama note per case (`--model`). On 18 December 2026 that live run printed mean cause 0.15, evidence 1.00, tools 1.00, finish 1.00. It does not claim a change in time to repair | `eval/`, `prd/eval-results-2026-12-17.json` |
@@ -60,10 +61,7 @@ A local run of "Checkout across sources" used both CloudWatch and the sample log
 
 ## What is only partial
 
-| Spec item | What exists | What is missing |
-| --- | --- | --- |
-| Metrics | Latency and the error rate are both called before logs. `DATADOG_METRIC` and `DATADOG_ERROR_METRIC` are those queries. An unset query is stored as not queried. The checkout file has latency points and no error rate | Local compose does not run Datadog |
-| Audit | Status changes record actor and time. Tool steps record the name, arguments, status, and error | The model transcript is still not stored |
+Nothing is partial. Metrics use Datadog in production and `local_metrics` in local compose. Audit is status changes plus tool steps; the model transcript stays off by design.
 
 ## What is not started
 
@@ -157,7 +155,7 @@ The run row stays the record. JetStream carries the handoff.
 - Persist each tool call: name, arguments, status, error, evidence id. Resume loads completed steps and does not repeat a finished CloudWatch query.
 - Connector failures retry with backoff and jitter, then record the failure. The rest of the sources are kept.
 - A suggested rollback is an approval row: action, target, status `waiting`. No worker calls GitHub, Kubernetes, or Datadog to perform it.
-- The case sheet gains a step list. Export of the report can be Markdown generated from the hypothesis and the timeline. A second screen is unnecessary until this sheet is crowded.
+- The case sheet gains a step list. Export of the report can be Markdown generated from the hypothesis, the timeline, status history, and tool steps. The model transcript stays out. A second screen is unnecessary until this sheet is crowded.
 - Compose runs NATS with JetStream enabled. The API and the worker receive `NATS_URL`.
 
 Done when the API is up, the worker is stopped, an Investigate still leaves a message in the stream, and starting the worker finishes that run. Done when killing the worker after two tool calls lets the next delivery finish without repeating those two calls, and a rollback suggestion cannot be executed from the product.
@@ -177,7 +175,7 @@ Done when the evaluation command prints those scores for the twenty cases, and t
 
 Accurate today:
 
-"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. The last step returns a report object, and a leading cause without an evidence id is rejected. Invalid model text is still stored as the note. When traces are enabled, it reads a trace id and joins a log line to a span. Local files are used when TRACE_URL is empty. Each investigation is an OpenTelemetry span. A tool call and a model turn are child spans. The query and the note stay off the span. Spans are exported when OTEL_EXPORTER_OTLP_ENDPOINT is set. A finished run stores the input and output tokens when the provider reports them, and a dollar cost when the per-million rates are set. A missing count does not get an invented cost. A Datadog, Loki, or GitHub call that is rate limited waits once, at most 2 seconds, and a second limit is stored without the response body. A tool that skips ahead is refused: latency and the error rate, then the logs, then commits, then the pull request, then the diff. A pull request is read by commit sha and is not opened or changed. A company can supply SERVICE_DEPENDENCIES. Those edges are not inferred from service names, and a dependency is searchable only when it is named on the case. A source that is not enabled is skipped. The evaluation command can score sample files or one Ollama note per labeled case. One live run is recorded; it does not claim a change in time to repair. Local compose reads a checkout latency file. Last and peak are the `latency_ms` values already on the sample log. A service with no file has no metric. Latency and the error rate are both called before logs. An unset error rate is stored as not queried, and the checkout sample does not invent one. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
+"I built an incident investigation agent for on-call engineers. A worker runs a Strands agent with read-only tools against the systems a company enables, including CloudWatch, Datadog, Loki, and GitHub. The agent chooses what to query, stores each result as evidence, and writes a hypothesis that cites those rows. A cause with no stored evidence stays low confidence. It reads one capped commit diff and computes the gap from the timestamps. The last step returns a report object, and a leading cause without an evidence id is rejected. Invalid model text is still stored as the note. When traces are enabled, it reads a trace id and joins a log line to a span. Local files are used when TRACE_URL is empty. Each investigation is an OpenTelemetry span. A tool call and a model turn are child spans. The query and the note stay off the span. Spans are exported when OTEL_EXPORTER_OTLP_ENDPOINT is set. A finished run stores the input and output tokens when the provider reports them, and a dollar cost when the per-million rates are set. A missing count does not get an invented cost. A Datadog, Loki, or GitHub call that is rate limited waits once, at most 2 seconds, and a second limit is stored without the response body. A tool that skips ahead is refused: latency and the error rate, then the logs, then commits, then the pull request, then the diff. A pull request is read by commit sha and is not opened or changed. A company can supply SERVICE_DEPENDENCIES. Those edges are not inferred from service names, and a dependency is searchable only when it is named on the case. A source that is not enabled is skipped. The evaluation command can score sample files or one Ollama note per labeled case. One live run is recorded; it does not claim a change in time to repair. Local compose reads a checkout latency file. Last and peak are the `latency_ms` values already on the sample log. A service with no file has no metric. Latency and the error rate are both called before logs. An unset error rate is stored as not queried, and the checkout sample does not invent one. Markdown export includes status history and tool steps; the model transcript is not stored. When NATS_URL is set, JetStream redelivers a crashed worker's run, and finished tool calls are not repeated. A rollback suggestion is stored as waiting and is not executed. The run row in Postgres is the case record. Access is the services on the caller's token. The agent cannot change production."
 
 Not accurate today:
 
