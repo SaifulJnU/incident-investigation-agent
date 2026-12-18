@@ -3,9 +3,11 @@
     python -m incident_investigation_agent.eval
     python -m incident_investigation_agent.eval --results runs.json
     python -m incident_investigation_agent.eval --local
+    python -m incident_investigation_agent.eval --model
 
 A missing results file prints the case list and does not invent a score.
 `--local` searches examples/ and leaves the hypothesis empty.
+`--model` calls the configured Ollama model against those same files.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from pathlib import Path
 
 from incident_investigation_agent.eval.cases import CASES
 from incident_investigation_agent.eval.local import run_local
+from incident_investigation_agent.eval.model import run_model
 from incident_investigation_agent.eval.score import Attempt, render, score_all
 
 
@@ -28,13 +31,44 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Score the sample log and commit files. No model is called.",
     )
+    parser.add_argument(
+        "--model",
+        action="store_true",
+        help="Call Ollama against the sample files and score the notes it writes.",
+    )
+    parser.add_argument(
+        "--write",
+        type=Path,
+        help="Write the attempts as JSON. Use with --local or --model.",
+    )
+    parser.add_argument(
+        "--ollama-host",
+        default="http://127.0.0.1:11434",
+        help="Ollama host for --model (default http://127.0.0.1:11434).",
+    )
+    parser.add_argument(
+        "--ollama-model",
+        default="llama3.1",
+        help="Ollama model for --model (default llama3.1).",
+    )
     args = parser.parse_args(argv)
+    if args.local and args.model:
+        raise SystemExit("Use only one of --local or --model.")
     if args.local:
         print(
             "Local files under examples/. No model wrote a note, so cause match is 0. "
             "Token cost was not reported. This is not a model accuracy."
         )
-        print(render(score_all(run_local())))
+        attempts = run_local()
+        _emit(attempts, args.write)
+        return
+    if args.model:
+        print(
+            f"Live model {args.ollama_model} at {args.ollama_host} against examples/. "
+            "These scores are one run, not a change in time to repair."
+        )
+        attempts = run_model(host=args.ollama_host, model=args.ollama_model)
+        _emit(attempts, args.write)
         return
     if args.results is None:
         print(f"{len(CASES)} labeled incidents. No run is recorded, so no score is printed.")
@@ -43,6 +77,30 @@ def main(argv: list[str] | None = None) -> None:
         return
     attempts = _load(args.results)
     print(render(score_all(attempts)))
+
+
+def _emit(attempts: dict[str, Attempt], path: Path | None) -> None:
+    print(render(score_all(attempts)))
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(_dump(attempts), indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {path}")
+
+
+def _dump(attempts: dict[str, Attempt]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for case_id, attempt in attempts.items():
+        out[case_id] = {
+            "finished": attempt.finished,
+            "hypothesis": attempt.hypothesis,
+            "cited": list(attempt.cited),
+            "tools": list(attempt.tools),
+            "findings": list(attempt.findings),
+            "duration_seconds": attempt.duration_seconds,
+            "token_cost": attempt.token_cost,
+        }
+    return out
 
 
 def _load(path: Path) -> dict[str, Attempt]:

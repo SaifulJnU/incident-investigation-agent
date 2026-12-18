@@ -128,7 +128,8 @@ def test_the_local_files_fill_evidence_and_leave_the_cause_empty():
     assert all(grade.token_cost is None for grade in grades)
     assert score_case(case_by_id("checkout-vault-timeout"), checkout).evidence_precision == 1
     deploy = score_case(case_by_id("payments-deploy-142"), attempts["payments-deploy-142"])
-    assert deploy.evidence_precision == 0.5
+    assert deploy.evidence_precision == 1
+    assert "version=1.42.0" in "\n".join(attempts["payments-deploy-142"].cited)
 
 
 def test_no_results_file_lists_the_cases_without_a_score(capsys):
@@ -137,3 +138,24 @@ def test_no_results_file_lists_the_cases_without_a_score(capsys):
     assert "No run is recorded" in text
     assert "checkout-vault-timeout" in text
     assert "mean" not in text
+
+
+def test_the_model_run_asks_ollama_once_per_case(monkeypatch):
+    from incident_investigation_agent.eval import model as model_mod
+
+    calls = {"n": 0}
+
+    def fake_complete(host, name, prompt):
+        calls["n"] += 1
+        assert "Evidence:" in prompt
+        if "card vault timeout" in prompt:
+            return "Leading cause: card vault timeout.", 40
+        return "Leading cause: The evidence for this cause is missing.", 20
+
+    monkeypatch.setattr(model_mod, "_complete", fake_complete)
+    attempts = model_mod.run_model()
+    assert calls["n"] == 20
+    assert "card vault timeout" in attempts["checkout-vault-timeout"].hypothesis
+    assert attempts["checkout-vault-timeout"].cited
+    assert attempts["missing-billing-logs"].hypothesis
+    assert attempts["missing-billing-logs"].cited == ()

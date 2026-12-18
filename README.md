@@ -19,9 +19,9 @@ The alert system still pages. This service writes the investigation. The numbers
 
 The worker searches and records. It cannot commit, push, restart, or roll back.
 
-Twenty labeled incidents live in the evaluation command. `python -m incident_investigation_agent.eval` lists them. `python -m incident_investigation_agent.eval --results runs.json` prints cause match, cited-evidence precision, tool choice, finish rate, unsupported findings, duration, and token cost when the file records it. Without that file the command prints no score.
+Twenty labeled incidents live in the evaluation command. `python -m incident_investigation_agent.eval` lists them. `python -m incident_investigation_agent.eval --results runs.json` prints cause match, cited-evidence precision, tool choice, finish rate, unsupported findings, duration, and token cost when the file records it. `--local` searches the sample files with no model. `--model` asks Ollama for one short note over those same lines. Without a results file the command prints no score.
 
-On 4 December 2026, `python -m incident_investigation_agent.eval --local` searched the sample files and printed mean cause 0.00, evidence 0.97, tools 1.00, finish 1.00, and unsupported findings 0.00. Duration was under 0.01 seconds. Token cost was not reported. Cause match is 0 because no model wrote a note. Evidence is 0.97 because the payments deploy commit does not contain `version=1.42.0`, so that cited row does not match. These figures are the sample files, not a model accuracy, and they are not a change in time to repair.
+On 18 December 2026, `python -m incident_investigation_agent.eval --model --write prd/eval-results-2026-12-17.json` used llama3.1 against `examples/` and printed mean cause 0.15, evidence 1.00, tools 1.00, finish 1.00, and unsupported findings 0.00. Mean duration was 58.44 seconds. Token cost was not reported. Ten of the twenty model calls timed out at 90 seconds and left an empty note, so cause stayed 0 on those rows. These figures are one live run. They are not a change in time to repair.
 
 ## What you can measure
 
@@ -54,7 +54,7 @@ Severity is `sev1` through `sev4`. Paging stays in the existing alert tool.
 | Probes | `/api/live` is 200 when the process is up. `/api/ready` is 503 while it waits on the database. `/api/health` reports the worker down only when every heartbeat is missing or stale, and it says how many heartbeats are fresh. `/api/metrics` counts the queue and the fresh workers, and it does not include case text. `/metrics` repeats those counts as Prometheus text |
 | Case list | 50 cases a page, newest start first. Older cases loads the next page. A stored finding is at most 2000 characters |
 | Case page | The incident note sits under the brief, with how long it took. Below the record, each hypothesis is shown beside the evidence it cites. The record lists status, evidence, and each note in time order |
-| Tests | 250 automated tests for access, connectors, the API, the worker, and the command line |
+| Tests | 251 automated tests for access, connectors, the API, the worker, and the command line |
 | Stack | Python, FastAPI, Postgres, Alembic, React |
 
 ## Run it

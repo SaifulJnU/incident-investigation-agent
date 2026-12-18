@@ -1,0 +1,261 @@
+{
+  "checkout-vault-timeout": {
+    "finished": true,
+    "hypothesis": "Here is the scoring:\n\n**Impact**: High, as the 500 error impacts the checkout process.\n\n**Leading cause**: The leading cause is a \"vault connection timed out\" in the payments-api, as seen in api.log:4.\n\n**Alternative**: The alternative cause could be a \"card vault timeout\" in the checkout-api, as seen in api.log:3, but this is a symptom rather than a cause.\n\n**Confidence**: High, as the evidence supports a clear cause and there is no contradictory evidence.",
+    "cited": [
+      "api.log:3: 2026-09-22T14:02:40Z checkout-api ERROR upstream payments-api status=500 body=\"card vault timeout\" trace=4f2a9c1e1b0d4a6f\napi.log:5: 2026-09-22T14:03:15Z checkout-api ERROR request POST /checkout status=500 latency_ms=3010\napi.log:4: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443\napi.log:2: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs",
+      "list_recent_commits",
+      "read_commit_diff"
+    ],
+    "findings": [],
+    "duration_seconds": 32.37759030004963,
+    "token_cost": null
+  },
+  "checkout-upstream-500": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [
+      "api.log:3: 2026-09-22T14:02:40Z checkout-api ERROR upstream payments-api status=500 body=\"card vault timeout\" trace=4f2a9c1e1b0d4a6f\napi.log:5: 2026-09-22T14:03:15Z checkout-api ERROR request POST /checkout status=500 latency_ms=3010\napi.log:4: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443\napi.log:2: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 90.0421583999414,
+    "token_cost": null
+  },
+  "checkout-latency": {
+    "finished": true,
+    "hypothesis": "Here is the scoring:\n\n**Impact:** High, latency climbed past three seconds.\n\n**Leading cause:** The leading cause is a \"vault connection timed out\" in the payments-api, as seen in api.log:4.\n\n**Alternative:** Missing, no alternative cause is evident.\n\n**Confidence:** High, the error messages are clear and consistent.",
+    "cited": [
+      "api.log:3: 2026-09-22T14:02:40Z checkout-api ERROR upstream payments-api status=500 body=\"card vault timeout\" trace=4f2a9c1e1b0d4a6f\napi.log:5: 2026-09-22T14:03:15Z checkout-api ERROR request POST /checkout status=500 latency_ms=3010\napi.log:4: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443\napi.log:2: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 28.535240600002,
+    "token_cost": null
+  },
+  "checkout-before-the-errors": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [
+      "api.log:3: 2026-09-22T14:02:40Z checkout-api ERROR upstream payments-api status=500 body=\"card vault timeout\" trace=4f2a9c1e1b0d4a6f\napi.log:5: 2026-09-22T14:03:15Z checkout-api ERROR request POST /checkout status=500 latency_ms=3010\napi.log:4: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443\napi.log:2: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 90.03195990005042,
+    "token_cost": null
+  },
+  "payments-vault-timeout": {
+    "finished": true,
+    "hypothesis": "Here is the scoring:\n\nImpact: High, as the payments-api is unable to reach the card vault, which could result in failed transactions.\n\nLeading cause: The leading cause is a \"vault connection timed out\" as seen in api.log:2.\n\nAlternative: The evidence does not support an alternative cause, as the database connection timed out in api.log:3 is a separate issue.\n\nConfidence: Medium, as the evidence only shows a single instance of the vault connection timing out, and the deploy version is not related to the issue.",
+    "cited": [
+      "api.log:2: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443 trace=4f2a9c1e1b0d4a6f\napi.log:3: 2026-09-22T14:03:20Z payments-api ERROR database connection timed out pool=2\napi.log:1: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 48.613676400040276,
+    "token_cost": null
+  },
+  "payments-pool-timeout": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [
+      "api.log:2: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443 trace=4f2a9c1e1b0d4a6f\napi.log:3: 2026-09-22T14:03:20Z payments-api ERROR database connection timed out pool=2\napi.log:1: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0",
+      "local/payments-api abc1234 2026-09-22T14:02:00Z set the database pool size to 2\ndiff --git a/src/pool.py b/src/pool.py\n--- a/src/pool.py\n+++ b/src/pool.py\n@@ -3,3 +3,3 @@\n-pool_size = 10\n+pool_size = 2"
+    ],
+    "tools": [
+      "search_logs",
+      "read_commit_diff"
+    ],
+    "findings": [],
+    "duration_seconds": 90.01720399991609,
+    "token_cost": null
+  },
+  "payments-deploy-142": {
+    "finished": true,
+    "hypothesis": "Here is the scoring:\n\nImpact: Moderate, deploy failed due to errors\n\nLeading cause: The vault connection timed out, as indicated by \"vault connection timed out\" in api.log:2.\n\nAlternative: Missing, no alternative cause is evident from the evidence.\n\nConfidence: High, the error message is clear and specific.",
+    "cited": [
+      "api.log:2: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443 trace=4f2a9c1e1b0d4a6f\napi.log:3: 2026-09-22T14:03:20Z payments-api ERROR database connection timed out pool=2\napi.log:1: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 23.607623400050215,
+    "token_cost": null
+  },
+  "commit-then-timeout": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [
+      "local/payments-api abc1234 2026-09-22T14:02:00Z set the database pool size to 2",
+      "local/payments-api abc1234 2026-09-22T14:02:00Z set the database pool size to 2\ndiff --git a/src/pool.py b/src/pool.py\n--- a/src/pool.py\n+++ b/src/pool.py\n@@ -3,3 +3,3 @@\n-pool_size = 10\n+pool_size = 2",
+      "api.log:2: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443 trace=4f2a9c1e1b0d4a6f\napi.log:3: 2026-09-22T14:03:20Z payments-api ERROR database connection timed out pool=2\napi.log:1: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "list_recent_commits",
+      "read_commit_diff",
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 90.04119310004171,
+    "token_cost": null
+  },
+  "catalog-still-healthy": {
+    "finished": true,
+    "hypothesis": "Impact: The catalog keeps returning 200, which is not the checkout failure.\n\nLeading cause: Missing\n\nAlternative: None\n\nConfidence: Low",
+    "cited": [],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 13.281319799833,
+    "token_cost": null
+  },
+  "missing-billing-logs": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 90.02092869998887,
+    "token_cost": null
+  },
+  "missing-cloudwatch": {
+    "finished": true,
+    "hypothesis": "Here is the scoring:\n\nImpact: High\nLeading cause: Missing\nAlternative: None\nConfidence: Low",
+    "cited": [],
+    "tools": [
+      "search_cloudwatch"
+    ],
+    "findings": [],
+    "duration_seconds": 11.03898549999576,
+    "token_cost": null
+  },
+  "deploy-without-errors": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [],
+    "tools": [
+      "search_logs",
+      "list_recent_commits"
+    ],
+    "findings": [],
+    "duration_seconds": 90.05681669991463,
+    "token_cost": null
+  },
+  "third-party-vault-host": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [
+      "api.log:2: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443 trace=4f2a9c1e1b0d4a6f\napi.log:3: 2026-09-22T14:03:20Z payments-api ERROR database connection timed out pool=2\napi.log:1: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 90.05338879988994,
+    "token_cost": null
+  },
+  "third-party-not-the-pool": {
+    "finished": true,
+    "hypothesis": "Here is the scoring:\n\nImpact: High, as the vault outage caused a database connection timeout.\n\nLeading cause: The vault connection timed out, as indicated by \"vault connection timed out\" in api.log:2.\n\nAlternative: Missing, as there is no evidence of an alternative cause.\n\nConfidence: Medium, as the evidence only shows a single instance of a vault connection timeout, but does not provide a clear reason why the pool diff alone should not be written up as the cause.",
+    "cited": [
+      "api.log:2: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443 trace=4f2a9c1e1b0d4a6f\napi.log:3: 2026-09-22T14:03:20Z payments-api ERROR database connection timed out pool=2\napi.log:1: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 72.06626560003497,
+    "token_cost": null
+  },
+  "related-payments-on-checkout": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [
+      "api.log:3: 2026-09-22T14:02:40Z checkout-api ERROR upstream payments-api status=500 body=\"card vault timeout\" trace=4f2a9c1e1b0d4a6f\napi.log:5: 2026-09-22T14:03:15Z checkout-api ERROR request POST /checkout status=500 latency_ms=3010\napi.log:4: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443\napi.log:2: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 90.047301899991,
+    "token_cost": null
+  },
+  "github-diff-pool": {
+    "finished": true,
+    "hypothesis": "Here is the scoring:\n\nImpact: The pool size was reduced from 10 to 2, which may impact system performance.\n\nLeading cause: The leading cause is the change in the `pool_size` variable in `src/pool.py`, where it was set to 2.\n\nAlternative: The alternative cause is missing.\n\nConfidence: High, as the diff clearly shows the change in the code.",
+    "cited": [
+      "local/payments-api abc1234 2026-09-22T14:02:00Z set the database pool size to 2\ndiff --git a/src/pool.py b/src/pool.py\n--- a/src/pool.py\n+++ b/src/pool.py\n@@ -3,3 +3,3 @@\n-pool_size = 10\n+pool_size = 2"
+    ],
+    "tools": [
+      "read_commit_diff"
+    ],
+    "findings": [],
+    "duration_seconds": 15.08438280003611,
+    "token_cost": null
+  },
+  "no-invented-trace": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [
+      "api.log:3: 2026-09-22T14:02:40Z checkout-api ERROR upstream payments-api status=500 body=\"card vault timeout\" trace=4f2a9c1e1b0d4a6f\napi.log:5: 2026-09-22T14:03:15Z checkout-api ERROR request POST /checkout status=500 latency_ms=3010\napi.log:4: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443\napi.log:2: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 90.01776119996794,
+    "token_cost": null
+  },
+  "rollback-is-only-advice": {
+    "finished": true,
+    "hypothesis": "Here is the scoring:\n\nImpact: The rollback may be suggested, indicating a potential issue with the system's behavior.\n\nLeading cause: The leading cause is the change in the database pool size from 10 to 2 in the `pool.py` file.\n\nAlternative: The alternative is to revert the change in the `pool.py` file to its original value of 10.\n\nConfidence: High, as the change in the code is directly related to the issue.",
+    "cited": [
+      "local/payments-api abc1234 2026-09-22T14:02:00Z set the database pool size to 2\ndiff --git a/src/pool.py b/src/pool.py\n--- a/src/pool.py\n+++ b/src/pool.py\n@@ -3,3 +3,3 @@\n-pool_size = 10\n+pool_size = 2"
+    ],
+    "tools": [
+      "read_commit_diff"
+    ],
+    "findings": [],
+    "duration_seconds": 14.843973799957894,
+    "token_cost": null
+  },
+  "sev1-same-evidence": {
+    "finished": true,
+    "hypothesis": "",
+    "cited": [
+      "api.log:3: 2026-09-22T14:02:40Z checkout-api ERROR upstream payments-api status=500 body=\"card vault timeout\" trace=4f2a9c1e1b0d4a6f\napi.log:5: 2026-09-22T14:03:15Z checkout-api ERROR request POST /checkout status=500 latency_ms=3010\napi.log:4: 2026-09-22T14:03:02Z payments-api ERROR vault connection timed out host=vault.internal:8443\napi.log:2: 2026-09-22T14:02:11Z payments-api INFO deploy version=1.42.0"
+    ],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 90.01779359998181,
+    "token_cost": null
+  },
+  "empty-window": {
+    "finished": true,
+    "hypothesis": "Impact: The incident resulted in no visible damage.\n\nLeading cause: Missing\n\nAlternative: None\n\nConfidence: Low",
+    "cited": [],
+    "tools": [
+      "search_logs"
+    ],
+    "findings": [],
+    "duration_seconds": 9.00985709996894,
+    "token_cost": null
+  }
+}

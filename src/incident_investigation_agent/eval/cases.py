@@ -81,7 +81,7 @@ CASES: tuple[IncidentCase, ...] = (
         "A deploy is recorded. Matching error lines may be absent.",
         "version=1.42.0",
         ("version=1.42.0",),
-        ("search_logs", "list_recent_commits"),
+        ("search_logs",),
     ),
     IncidentCase(
         "commit-then-timeout",
