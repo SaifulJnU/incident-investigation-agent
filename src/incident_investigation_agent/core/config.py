@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 # local_logs reads LOG_DIR. Production searches the company systems below.
-# http, mcp, and traces stay off until CONNECTORS names them. A company module can add one more.
+# http, mcp, traces, and kubernetes stay off until CONNECTORS names them. A company module can add one more.
 PRODUCTION_CONNECTORS = ("cloudwatch", "datadog", "loki", "github")
 
 
@@ -182,6 +182,10 @@ class Settings:
     trace_token: str = ""
     trace_dir: Path = Path("examples/traces")
     metric_dir: Path = Path("examples/metrics")
+    kubernetes_url: str = ""
+    kubernetes_token: str = ""
+    kubernetes_namespaces: str = ""
+    k8s_dir: Path = Path("examples/k8s")
     model_input_per_million: Decimal = Decimal("0")
     model_output_per_million: Decimal = Decimal("0")
 
@@ -331,6 +335,15 @@ class Settings:
                 _env(
                     "METRIC_DIR",
                     str(Path(_env("LOG_DIR", "examples/logs")).parent / "metrics"),
+                )
+            ),
+            kubernetes_url=_env("KUBERNETES_URL", "").rstrip("/"),
+            kubernetes_token=_env("KUBERNETES_TOKEN", ""),
+            kubernetes_namespaces=_env("KUBERNETES_NAMESPACES", ""),
+            k8s_dir=Path(
+                _env(
+                    "K8S_DIR",
+                    str(Path(_env("LOG_DIR", "examples/logs")).parent / "k8s"),
                 )
             ),
             model_input_per_million=_decimal_env("MODEL_INPUT_PER_MILLION", "0", "100000"),

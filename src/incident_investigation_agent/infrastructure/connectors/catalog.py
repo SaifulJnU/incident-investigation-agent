@@ -215,6 +215,21 @@ def _builtins() -> tuple[Connector, ...]:
             _tools("github"),
         ),
         Connector(
+            "kubernetes",
+            "Kubernetes",
+            (
+                Search(
+                    "read_kubernetes_events",
+                    "change",
+                    "Kubernetes read failed",
+                    _once("kubernetes", "read_kubernetes_events"),
+                    repeats=False,
+                    words=False,
+                ),
+            ),
+            _tools("kubernetes"),
+        ),
+        Connector(
             "traces",
             "Traces",
             (

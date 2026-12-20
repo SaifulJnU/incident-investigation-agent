@@ -27,7 +27,7 @@ from incident_investigation_agent.services.timeline import events_from, gap_sent
 
 NUDGE = (
     "You have not looked at a source yet. Call them in order: latency and the error rate, "
-    "then every log source, then commits, then the pull request, then the diff. A later step "
+    "then every log source, then commits and Kubernetes events, then the pull request, then the diff. A later step "
     "is refused until the earlier one has been called. Do not invent an error rate a tool did "
     "not return. Read another service on this case when one is named. Then write the note."
 )
@@ -43,7 +43,7 @@ _BEFORE = {
 _ORDER_TEXT = {
     "metric": "Read latency and the error rate first.",
     "log": "Read the logs after the metric and before commits.",
-    "deploy": "List commits after the logs and before the pull request and the diff.",
+    "deploy": "List commits and Kubernetes events after the logs and before the pull request and the diff.",
     "pr": "Read the pull request after the commits.",
     "diff": "Read the diff after the commits.",
 }
@@ -65,7 +65,7 @@ Sources you can call:
 {sources}
 
 These sources are different questions. Use each listed source before you decide the cause.
-Call them in this order when they are listed: latency and the error rate, then every log source, then commits, then the pull request, then the diff.
+Call them in this order when they are listed: latency and the error rate, then every log source, then commits and Kubernetes events, then the pull request, then the diff.
 A tool refuses a later step until those earlier steps have been called. Skip a step that is not listed.
 If a metric tool says the rate was not queried, leave it unstated. Do not invent one.
 A trace waits until the logs have been read.
@@ -162,6 +162,12 @@ def source_lines(settings: Settings) -> tuple[str, ...]:
             lines.append(
                 f"- {search.label}: {connector.title}, one trace. "
                 "Pass a trace id or a log line that contains one. This is not a log search."
+            )
+            continue
+        if search.label == "read_kubernetes_events":
+            lines.append(
+                f"- {search.label}: {connector.title}, events and pod status. "
+                "Read-only. This does not restart or scale the service."
             )
             continue
         kind = _KIND.get(search.kind, "a read-only fact.")
@@ -291,7 +297,7 @@ def _stage(search: Search) -> str:
         return "diff"
     if search.label == "read_pull_request":
         return "pr"
-    if search.label == "list_recent_commits":
+    if search.label in {"list_recent_commits", "read_kubernetes_events"}:
         return "deploy"
     if search.label == "read_trace":
         return "trace"
@@ -353,7 +359,7 @@ def uncovered(store: EvidenceStore, services: tuple[str, ...], settings: Setting
     if missed:
         parts.append("You have not called " + ", ".join(missed) + ".")
         parts.append(
-            "Call latency and the error rate, then the logs, then commits, then the pull request, then the diff."
+            "Call latency and the error rate, then the logs, then commits and Kubernetes events, then the pull request, then the diff."
         )
     if unread:
         parts.append("You have not read " + ", ".join(unread) + ".")

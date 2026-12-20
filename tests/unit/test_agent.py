@@ -165,6 +165,34 @@ def test_logs_wait_for_the_local_metric(tmp_path):
     assert "vault" in logs(service="checkout-api", query="timeout")
 
 
+def test_kubernetes_waits_for_the_logs(tmp_path):
+    checkout = tmp_path / "checkout-api"
+    checkout.mkdir()
+    (checkout / "api.log").write_text("ERROR timeout vault\n", encoding="utf-8")
+    k8s_dir = tmp_path / "k8s"
+    events = k8s_dir / "checkout-api"
+    events.mkdir(parents=True)
+    (events / "events.txt").write_text(
+        "2026-09-22T14:03:15Z checkout-api ERROR status=500\n",
+        encoding="utf-8",
+    )
+    settings = _settings(
+        tmp_path,
+        connectors=("local_logs", "kubernetes"),
+        k8s_dir=k8s_dir,
+    )
+    store = CaseStore(tmp_path / "case")
+    budget = SearchBudget(4)
+    logs, kube = search_tools(settings, store, ("checkout-api",), None, budget)
+    refused = kube(service="checkout-api")
+    assert "search_logs" in refused
+    assert budget.used == 0
+    assert "vault" in logs(service="checkout-api", query="timeout")
+    found = kube(service="checkout-api")
+    assert "checkout-api ERROR status=500" in found
+    assert budget.used == 2
+
+
 def test_a_note_without_a_search_is_asked_once_to_search(monkeypatch, tmp_path):
     prompts = []
 

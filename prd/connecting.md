@@ -12,7 +12,7 @@ The console does not change when the list changes. The investigation agent can c
 CONNECTORS=cloudwatch,github
 ```
 
-`APP_ENV=local` searches `LOG_DIR/<service>` unless `CONNECTORS` names something else. `mcp`, `http`, `traces`, and `local_metrics` stay off until the list names them. An unknown name fails at startup.
+`APP_ENV=local` searches `LOG_DIR/<service>` unless `CONNECTORS` names something else. `mcp`, `http`, `traces`, `local_metrics`, and `kubernetes` stay off until the list names them. An unknown name fails at startup.
 
 | You already have | Turn on | Settings |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ CONNECTORS=cloudwatch,github
 | Traces | `traces` | `TRACE_URL` is a Jaeger query base. The worker GETs `/api/traces/<id>` and does not follow a redirect. `TRACE_TOKEN` when the server requires one. When `TRACE_URL` is empty and `APP_ENV=local`, the call reads `TRACE_DIR/<service>/<trace id>.txt`. A checkout case cannot read the payments directory. Pass a trace id, or a log line that contains `trace=<id>`. The result names the span that line joins. |
 | Log files | `local_logs` | `LOG_DIR/<service>`. A checkout case cannot read the payments directory. |
 | Local metrics | `local_metrics` | `METRIC_DIR/<service>/metric.txt`. Each line is a timestamp, a name, and a number. Latency and `error_rate` are separate calls. Last and peak are computed from those points. A missing series is not stored as zero. The checkout sample repeats the `latency_ms` values already on the sample log and has no error rate. A checkout case cannot read the payments file. |
+| Kubernetes | `kubernetes` | `KUBERNETES_URL` is the API base. The worker GETs events and pods in that service's namespace and does not follow a redirect. `KUBERNETES_TOKEN` when the cluster requires one. `KUBERNETES_NAMESPACES` maps a service to a namespace; otherwise the namespace is the service name. The call returns event reason and message, and pod name, phase, and restart count. It does not return env, and it does not restart, scale, or delete. When `KUBERNETES_URL` is empty and `APP_ENV=local`, the call reads `K8S_DIR/<service>/events.txt`. The payments sample repeats the `1.42.0` deploy line already on the sample log. A checkout case cannot read the payments file. |
 | An MCP tool server | `mcp` | `MCP_URL`, `MCP_TOOLS=checkout-api=search_checkout`. `MCP_TOKEN` when the server requires one. |
 | A search API | `http` | `HTTP_URL`, `HTTP_TOKEN`, `HTTP_QUERY`. See below. |
 

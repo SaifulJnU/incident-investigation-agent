@@ -131,12 +131,13 @@ src/incident_investigation_agent/
     loki.py                      APP_ENV=prod
     github.py                    APP_ENV=prod
     traces.py                    optional, CONNECTORS includes traces
+    kubernetes.py                optional, CONNECTORS includes kubernetes
     mcp.py                       optional, CONNECTORS includes mcp
     http_api.py                  optional, CONNECTORS includes http
     registry.py                  the same list, as Strands tools
 ```
 
-A connector is a name plus one or more read-only searches. Built-ins are in the catalog. `http`, `mcp`, `traces`, and `local_metrics` stay off until `CONNECTORS` names them. `CONNECTOR_MODULE` adds one `Connector` at startup. Gather does not keep a second map. How a company connects a system, and what the worker will not do, is in [connecting](connecting.md).
+A connector is a name plus one or more read-only searches. Built-ins are in the catalog. `http`, `mcp`, `traces`, `local_metrics`, and `kubernetes` stay off until `CONNECTORS` names them. `CONNECTOR_MODULE` adds one `Connector` at startup. Gather does not keep a second map. How a company connects a system, and what the worker will not do, is in [connecting](connecting.md).
 
 The same module can also expose `tools_for`. Investigate does not call it. The search function is the path that runs.
 
