@@ -55,6 +55,7 @@ def configured_secrets(settings: Settings) -> tuple[str, ...]:
         settings.http_token,
         settings.trace_token,
         settings.kubernetes_token,
+        settings.pagerduty_intake_secret,
         settings.openrouter_api_key,
         settings.dev_auth_secret,
     ]

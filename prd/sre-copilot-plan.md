@@ -12,7 +12,7 @@ Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 35 | The behavior is in this repository and is what a run does today |
+| Done | 36 | The behavior is in this repository and is what a run does today |
 | Partial | 0 | A weaker version exists. The spec's version is still to build |
 | Not started | 0 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
@@ -57,6 +57,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | React console: sign-in, case list, case sheet, Investigate, evidence, status | `web/src` |
 | Local stack, migrations, tests on GitHub Actions, and Prometheus text at `/metrics` | Compose, Alembic, `.github/workflows/tests.yml` |
 | Kubernetes events and pod status are read for the case service. Local compose reads `examples/k8s`. The call does not restart, scale, or delete | `connectors/kubernetes.py`, `examples/k8s` |
+| PagerDuty can open a case from a mapped incident. A repeated incident id returns the same case. Intake does not start a run and does not call PagerDuty | `api/routes/intake.py`, `services/pagerduty.py` |
 
 A local run of "Checkout across sources" used both CloudWatch and the sample log file, then read `payments-api`, then followed the `1.42.0` deploy line. CloudWatch had no events. The sample file had the vault timeout. The checkout metric file repeats the two `latency_ms` values on that log. That is a real multi-source investigation. It is not yet the spec's report.
 

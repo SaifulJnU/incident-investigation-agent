@@ -41,6 +41,7 @@ class Incident(Base):
             name="ck_incident_status",
         ),
         Index("ix_incidents_status", "status"),
+        Index("uq_incident_pagerduty", "pagerduty_incident_id", unique=True),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -54,6 +55,7 @@ class Incident(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     opened_by: Mapped[str] = mapped_column(String(200), default="")
     opened_by_name: Mapped[str] = mapped_column(String(200), default="")
+    pagerduty_incident_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     mitigated_by: Mapped[str] = mapped_column(String(200), default="")
     mitigated_by_name: Mapped[str] = mapped_column(String(200), default="")
     mitigated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

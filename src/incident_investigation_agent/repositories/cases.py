@@ -160,6 +160,15 @@ def get_incident(session: Session, incident_id: uuid.UUID) -> Incident | None:
     return session.get(Incident, incident_id)
 
 
+def incident_for_pagerduty(session: Session, incident_id: str) -> Incident | None:
+    """The case already opened for this PagerDuty incident, if one exists."""
+    if not incident_id:
+        return None
+    return session.scalars(
+        select(Incident).where(Incident.pagerduty_incident_id == incident_id)
+    ).first()
+
+
 def hypotheses_for(session: Session, incident_id: uuid.UUID) -> list[Hypothesis]:
     rows = list(
         session.scalars(
@@ -469,6 +478,7 @@ def open_incident(
     opened_by: str = "",
     opened_by_name: str = "",
     related: list[str] | None = None,
+    pagerduty_incident_id: str | None = None,
 ) -> Incident:
     incident = Incident(
         title=title,
@@ -481,6 +491,7 @@ def open_incident(
         updated_at=utcnow(),
         opened_by=opened_by,
         opened_by_name=opened_by_name,
+        pagerduty_incident_id=pagerduty_incident_id,
     )
     session.add(incident)
     session.flush()

@@ -186,6 +186,9 @@ class Settings:
     kubernetes_token: str = ""
     kubernetes_namespaces: str = ""
     k8s_dir: Path = Path("examples/k8s")
+    pagerduty_intake_secret: str = ""
+    pagerduty_services: str = ""
+    pagerduty_severity: str = ""
     model_input_per_million: Decimal = Decimal("0")
     model_output_per_million: Decimal = Decimal("0")
 
@@ -346,6 +349,9 @@ class Settings:
                     str(Path(_env("LOG_DIR", "examples/logs")).parent / "k8s"),
                 )
             ),
+            pagerduty_intake_secret=_env("PAGERDUTY_INTAKE_SECRET", ""),
+            pagerduty_services=_env("PAGERDUTY_SERVICES", ""),
+            pagerduty_severity=_env("PAGERDUTY_SEVERITY", ""),
             model_input_per_million=_decimal_env("MODEL_INPUT_PER_MILLION", "0", "100000"),
             model_output_per_million=_decimal_env("MODEL_OUTPUT_PER_MILLION", "0", "100000"),
         )

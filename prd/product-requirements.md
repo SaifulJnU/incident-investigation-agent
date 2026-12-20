@@ -47,7 +47,7 @@ This is the slice that runs.
 
 ## 5. What a company will plug in
 
-Built for logs, one Datadog metric, and GitHub commits. Slack and PagerDuty intake are still later. The contract below is what each plugin does.
+Built for logs, one Datadog metric, and GitHub commits. PagerDuty can open a case when intake is configured. Slack intake is still later. The contract below is what each plugin does.
 
 A tool plugin:
 
@@ -65,7 +65,7 @@ A model plugin:
 - Later, the same agent code can take any other provider Strands already supports, behind the same setting.
 - The rest of the product does not mention the provider.
 
-Intake plugins, later: a person can open a case by hand today. Slack and PagerDuty would open the same kind of case from an alert. They are not required to use the product.
+Intake: a person can open a case by hand. PagerDuty can open the same kind of case from an alert when `PAGERDUTY_INTAKE_SECRET` and `PAGERDUTY_SERVICES` are set. The webhook does not start a run and does not call PagerDuty. Slack would open a case from a channel later. Intake is not required to use the product.
 
 ## 6. Functional requirements
 
@@ -119,7 +119,7 @@ Intake plugins, later: a person can open a case by hand today. Slack and PagerDu
 | HTTP search | POST each query to an https endpoint the company already runs | Built. Off until `CONNECTORS` includes `http` |
 | Company module | One read-only `Connector` in the image, named by `CONNECTOR_MODULE` | Built. Off until `CONNECTORS` names it |
 | Slack | Post nothing in v1. Later, open a case from a channel | Planned |
-| PagerDuty | Open a case from an incident | Planned |
+| PagerDuty | Open a case from an incident | Built. Off until `PAGERDUTY_INTAKE_SECRET` is set. Does not start a run |
 
 ### 6.5 Models
 

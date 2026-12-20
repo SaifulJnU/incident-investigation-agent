@@ -15,7 +15,7 @@ flowchart LR
 
 The person never talks to CloudWatch or GitHub directly through this product. They talk to the case. The worker talks to company systems only through enabled tool plugins.
 
-`APP_ENV=local` puts a directory of log files behind the tools. `APP_ENV=prod` puts CloudWatch, Datadog, Loki, and GitHub behind them. Slack and PagerDuty are not connected.
+`APP_ENV=local` puts a directory of log files behind the tools. `APP_ENV=prod` puts CloudWatch, Datadog, Loki, and GitHub behind them. PagerDuty can open a case when intake is configured. Slack is not connected.
 
 ## Containers
 

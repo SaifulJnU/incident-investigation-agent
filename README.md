@@ -34,7 +34,7 @@ On 18 December 2026, `python -m incident_investigation_agent.eval --model --writ
 | Outcome | Open, investigating, mitigated, or resolved, with counts on the case list |
 | Evidence | Symptoms, log lines, timeline entries, changes, and hypotheses, kept apart from the prose note |
 
-Severity is `sev1` through `sev4`. Paging stays in the existing alert tool.
+Severity is `sev1` through `sev4`. Paging stays in the existing alert tool. When `PAGERDUTY_INTAKE_SECRET` is set, `POST /api/intake/pagerduty` opens a case for a mapped service. A repeated incident id returns that same case. Intake does not start a run.
 
 ## What the build shows
 
@@ -54,7 +54,7 @@ Severity is `sev1` through `sev4`. Paging stays in the existing alert tool.
 | Probes | `/api/live` is 200 when the process is up. `/api/ready` is 503 while it waits on the database. `/api/health` reports the worker down only when every heartbeat is missing or stale, and it says how many heartbeats are fresh. `/api/metrics` counts the queue and the fresh workers, and it does not include case text. `/metrics` repeats those counts as Prometheus text |
 | Case list | 50 cases a page, newest start first. Older cases loads the next page. A stored finding is at most 2000 characters |
 | Case page | The incident note sits under the brief, with how long it took. Below the record, each hypothesis is shown beside the evidence it cites. The record lists status, evidence, and each note in time order |
-| Tests | 259 automated tests for access, connectors, the API, the worker, and the command line |
+| Tests | 266 automated tests for access, connectors, the API, the worker, and the command line |
 | Stack | Python, FastAPI, Postgres, Alembic, React |
 
 ## Run it

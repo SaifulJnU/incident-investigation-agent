@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from incident_investigation_agent.api.routes.auth import router as auth_router
 from incident_investigation_agent.api.routes.health import router as health_router
 from incident_investigation_agent.api.routes.incidents import router as incidents_router
+from incident_investigation_agent.api.routes.intake import router as intake_router
 from incident_investigation_agent.core.config import Settings
 from incident_investigation_agent.core.logging import configure_logging
 from incident_investigation_agent.db.session import session_factory_from_url
@@ -56,6 +57,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(incidents_router)
+    app.include_router(intake_router)
     return app
 
 
