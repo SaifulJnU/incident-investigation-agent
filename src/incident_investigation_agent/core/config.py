@@ -189,6 +189,9 @@ class Settings:
     pagerduty_intake_secret: str = ""
     pagerduty_services: str = ""
     pagerduty_severity: str = ""
+    slack_intake_secret: str = ""
+    slack_channels: str = ""
+    slack_severity: str = ""
     model_input_per_million: Decimal = Decimal("0")
     model_output_per_million: Decimal = Decimal("0")
 
@@ -352,6 +355,9 @@ class Settings:
             pagerduty_intake_secret=_env("PAGERDUTY_INTAKE_SECRET", ""),
             pagerduty_services=_env("PAGERDUTY_SERVICES", ""),
             pagerduty_severity=_env("PAGERDUTY_SEVERITY", ""),
+            slack_intake_secret=_env("SLACK_INTAKE_SECRET", ""),
+            slack_channels=_env("SLACK_CHANNELS", ""),
+            slack_severity=_env("SLACK_SEVERITY", ""),
             model_input_per_million=_decimal_env("MODEL_INPUT_PER_MILLION", "0", "100000"),
             model_output_per_million=_decimal_env("MODEL_OUTPUT_PER_MILLION", "0", "100000"),
         )

@@ -333,7 +333,7 @@
           <tr>
             <td>Open a case</td>
             <td class="now">A person, in the console</td>
-            <td class="later">Still a person. Slack or PagerDuty can be added later</td>
+            <td>A person, or PagerDuty or Slack intake when that secret is set. Intake does not start a run</td>
           </tr>
           <tr>
             <td>Close a case</td>
@@ -346,8 +346,8 @@
       <h2>Where this slice stops</h2>
       <p>
         Built: the case, the console, Postgres, the worker, Ollama, Bedrock, sign-in, service grants, the log folder,
-        and read-only CloudWatch, Datadog, Loki, and GitHub search when APP_ENV=prod. Not built: Slack, PagerDuty,
-        and an approval step before any write to those systems. The agent is read-only toward company systems on purpose.
+        and read-only CloudWatch, Datadog, Loki, and GitHub search when APP_ENV=prod. PagerDuty and Slack can open a case
+        when intake is configured. Slack intake posts nothing. Not built: an approval step before any write to those systems. The agent is read-only toward company systems on purpose.
       </p>
 
       <h2 id="docs">Full documents</h2>

@@ -169,6 +169,15 @@ def incident_for_pagerduty(session: Session, incident_id: str) -> Incident | Non
     ).first()
 
 
+def incident_for_slack(session: Session, message_id: str) -> Incident | None:
+    """The case already opened for this Slack message, if one exists."""
+    if not message_id:
+        return None
+    return session.scalars(
+        select(Incident).where(Incident.slack_message_id == message_id)
+    ).first()
+
+
 def hypotheses_for(session: Session, incident_id: uuid.UUID) -> list[Hypothesis]:
     rows = list(
         session.scalars(
@@ -479,6 +488,7 @@ def open_incident(
     opened_by_name: str = "",
     related: list[str] | None = None,
     pagerduty_incident_id: str | None = None,
+    slack_message_id: str | None = None,
 ) -> Incident:
     incident = Incident(
         title=title,
@@ -492,6 +502,7 @@ def open_incident(
         opened_by=opened_by,
         opened_by_name=opened_by_name,
         pagerduty_incident_id=pagerduty_incident_id,
+        slack_message_id=slack_message_id,
     )
     session.add(incident)
     session.flush()

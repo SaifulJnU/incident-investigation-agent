@@ -661,6 +661,65 @@ def test_pagerduty_opens_one_case_and_does_not_investigate():
         assert detail.json()["runs"] == []
 
 
+def _slack_client():
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    settings = replace(
+        _settings(),
+        slack_intake_secret="slack-intake-secret",
+        slack_channels="CCHECKOUT=checkout-api",
+        slack_severity="sev2",
+    )
+    return TestClient(create_app(factory, settings=settings))
+
+
+def test_slack_opens_one_case_and_does_not_investigate():
+    payload = {
+        "message_id": "CCHECKOUT:1710000000.000100",
+        "channel": "CCHECKOUT",
+        "title": "Checkout errors",
+        "summary": "POST /checkout returns 500 after the deploy.",
+        "started_at": "2026-09-22T14:02:00Z",
+    }
+    headers = {"Authorization": "Bearer slack-intake-secret"}
+    with _slack_client() as client:
+        opened = client.post("/api/intake/slack", headers=headers, json=payload)
+        assert opened.status_code == 200
+        body = opened.json()
+        assert body["service"] == "checkout-api"
+        assert body["severity"] == "sev2"
+        assert body["status"] == "open"
+        assert body["opened_by"] == "slack"
+        again = client.post("/api/intake/slack", headers=headers, json=payload)
+        assert again.status_code == 200
+        assert again.json()["id"] == body["id"]
+        detail = client.get(
+            f"/api/incidents/{body['id']}",
+            headers=_auth(client, "oncall", "oncall-password"),
+        )
+        assert detail.status_code == 200
+        assert detail.json()["runs"] == []
+
+
+def test_slack_intake_stays_off_without_a_secret(client):
+    response = client.post(
+        "/api/intake/slack",
+        headers={"Authorization": "Bearer slack-intake-secret"},
+        json={
+            "message_id": "CCHECKOUT:1710000000.000100",
+            "channel": "CCHECKOUT",
+            "title": "Checkout errors",
+            "summary": "POST /checkout returns 500 after the deploy.",
+        },
+    )
+    assert response.status_code == 503
+
+
 def test_pagerduty_intake_stays_off_without_a_secret(client):
     response = client.post(
         "/api/intake/pagerduty",
