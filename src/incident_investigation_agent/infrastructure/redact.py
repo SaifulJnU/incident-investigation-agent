@@ -58,6 +58,7 @@ def configured_secrets(settings: Settings) -> tuple[str, ...]:
         settings.pagerduty_intake_secret,
         settings.slack_intake_secret,
         settings.openrouter_api_key,
+        settings.openai_api_key,
         settings.dev_auth_secret,
     ]
     values.extend(user.password for user in settings.dev_users)

@@ -107,8 +107,33 @@ def test_openrouter_requires_a_key(monkeypatch):
         Settings.from_env()
 
 
-def test_rejects_unknown_provider(monkeypatch):
+def test_openai_reads_the_key_and_model(monkeypatch):
     monkeypatch.setenv("MODEL_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-local-test-openai-key")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
+    settings = Settings.from_env()
+    assert settings.model_provider == "openai"
+    assert settings.openai_api_key == "sk-local-test-openai-key"
+    assert settings.active_model() == "gpt-4o-mini"
+
+
+def test_openai_requires_a_key(monkeypatch):
+    monkeypatch.setenv("MODEL_PROVIDER", "openai")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        Settings.from_env()
+
+
+def test_openai_rejects_a_base_url_with_a_password(monkeypatch):
+    monkeypatch.setenv("MODEL_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-local-test-openai-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://user:secret@api.openai.com/v1")
+    with pytest.raises(ValueError, match="OPENAI_BASE_URL"):
+        Settings.from_env()
+
+
+def test_rejects_unknown_provider(monkeypatch):
+    monkeypatch.setenv("MODEL_PROVIDER", "anthropic")
     with pytest.raises(ValueError, match="MODEL_PROVIDER"):
         Settings.from_env()
 

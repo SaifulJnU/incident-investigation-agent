@@ -12,7 +12,7 @@ Each row below is done, partial, not started, or declined.
 
 | State | Count | Meaning |
 | --- | ---: | --- |
-| Done | 37 | The behavior is in this repository and is what a run does today |
+| Done | 38 | The behavior is in this repository and is what a run does today |
 | Partial | 0 | A weaker version exists. The spec's version is still to build |
 | Not started | 0 | No implementation |
 | Declined | 3 | A different design, kept only if a later measurement says the current one failed |
@@ -39,7 +39,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | A leading cause and an alternative are hypothesis rows. Each cites evidence ids. Confidence is a rule on those ids. Status stays `hypothesis` | `hypotheses`, `hypothesis_evidence`, `services/hypothesis.py` |
 | A person marks mitigated or resolved. The agent does not | status routes, console |
 | Production login is OIDC. Access is the services on the token, plus an admin role | `infrastructure/auth.py` |
-| Model plug: Ollama, Amazon Bedrock, and OpenRouter for this laptop | `infrastructure/llm.py` |
+| Model plug: Ollama, Amazon Bedrock, OpenRouter for this laptop, and OpenAI when `OPENAI_API_KEY` is set | `infrastructure/llm.py` |
 | Connectors exist for CloudWatch, Datadog logs, one Datadog metric, Loki, GitHub commits, one pull request for a commit, one capped commit diff, local files, one HTTP search, and one MCP search | `infrastructure/connectors/` |
 | A trace id is read, and a log line that contains one is joined to its span. Local files are used when `TRACE_URL` is empty | `infrastructure/connectors/traces.py`, `examples/traces` |
 | The last step of a run returns a report object. A leading cause without an evidence id is rejected. Invalid text is still stored as the note, and an empty note fails the run | `services/report.py` |

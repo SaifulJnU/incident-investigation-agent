@@ -1,4 +1,4 @@
-"""Select Amazon Bedrock, Ollama, or OpenRouter. The agent code stays the same."""
+"""Select Amazon Bedrock, Ollama, OpenRouter, or OpenAI. The agent code stays the same."""
 
 from __future__ import annotations
 
@@ -35,6 +35,21 @@ def build_model(settings: Settings, max_tokens: int | None = None):
                 "base_url": settings.openrouter_base_url,
             },
             model_id=settings.openrouter_model,
+            params=params,
+        )
+
+    if settings.model_provider == "openai":
+        from strands.models.openai import OpenAIModel
+
+        params: dict = {"temperature": 0}
+        if max_tokens is not None:
+            params["max_tokens"] = max_tokens
+        client_args: dict = {"api_key": settings.openai_api_key}
+        if settings.openai_base_url:
+            client_args["base_url"] = settings.openai_base_url
+        return OpenAIModel(
+            client_args=client_args,
+            model_id=settings.openai_model,
             params=params,
         )
 

@@ -39,7 +39,7 @@ PagerDuty intake is separate from `CONNECTORS`. Set `PAGERDUTY_INTAKE_SECRET`, `
 
 Slack intake is the same shape. Set `SLACK_INTAKE_SECRET`, `SLACK_CHANNELS=CCHECKOUT=checkout-api`, and `SLACK_SEVERITY` when the body has no `sev1`–`sev4`. `POST /api/intake/slack` opens a case. It does not start a run and does not post to Slack.
 
-The model is a separate plug: `MODEL_PROVIDER=ollama` or `MODEL_PROVIDER=bedrock`. Production login is `AUTH_MODE=oidc`. `AUTH_MODE=dev` is refused when `APP_ENV=prod`.
+The model is a separate plug: `MODEL_PROVIDER=ollama`, `bedrock`, `openrouter`, or `openai`. OpenAI needs `OPENAI_API_KEY`. Production login is `AUTH_MODE=oidc`. `AUTH_MODE=dev` is refused when `APP_ENV=prod`.
 
 ## A search API you already have
 

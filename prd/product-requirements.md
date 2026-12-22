@@ -42,7 +42,7 @@ This is the slice that runs.
 - The investigation agent calls the connectors selected by `APP_ENV` and `CONNECTORS`. It chooses the query, reads the result, and can search again. The worker stores each tool result. The tools are read-only.
 - `APP_ENV=local` searches `LOG_DIR/<service>`. In Docker the checkout sample is `examples/logs/checkout-api`.
 - `APP_ENV=prod` searches CloudWatch, Datadog, Loki, and GitHub. `CONNECTORS` can name a shorter list. `mcp`, `http`, `traces`, and `kubernetes` are included only when that list names them. `CONNECTOR_MODULE` adds one read-only connector from the company image. Connecting a system, and the security limits, are in [connecting](connecting.md).
-- Model plug with two options: Ollama (local compose) and Amazon Bedrock (when `MODEL_PROVIDER=bedrock` and AWS credentials exist).
+- Model plug: Ollama (local compose), Amazon Bedrock (when `MODEL_PROVIDER=bedrock` and AWS credentials exist), OpenRouter on this laptop, and OpenAI when `MODEL_PROVIDER=openai` and `OPENAI_API_KEY` is set.
 - CLI that investigates a prompt and writes `.case/case.json`, separate from the console database.
 
 ## 5. What a company will plug in
@@ -61,8 +61,8 @@ A tool plugin:
 A model plugin:
 
 - Is selected with `MODEL_PROVIDER`.
-- Today: `ollama`, `bedrock`.
-- Later, the same agent code can take any other provider Strands already supports, behind the same setting.
+- Today: `ollama`, `bedrock`, `openrouter`, and `openai`.
+- The same agent code takes those providers behind the same setting.
 - The rest of the product does not mention the provider.
 
 Intake: a person can open a case by hand. PagerDuty can open the same kind of case from an alert when `PAGERDUTY_INTAKE_SECRET` and `PAGERDUTY_SERVICES` are set. The webhook does not start a run and does not call PagerDuty. Slack can open a case from a mapped channel when `SLACK_INTAKE_SECRET` and `SLACK_CHANNELS` are set. That webhook does not start a run and does not post to Slack. Intake is not required to use the product.
@@ -127,7 +127,7 @@ Intake: a person can open a case by hand. PagerDuty can open the same kind of ca
 | --- | --- | --- |
 | Ollama | Local install. Any pulled model. `llama3.1` is the default local model | Built |
 | Amazon Bedrock | Production, with the company's AWS credentials and an enabled model | Built, not used by local compose |
-| Other Strands providers | A company that standardizes on another API | Planned as another `MODEL_PROVIDER` value |
+| OpenAI | A company that already uses the OpenAI API | Built. `MODEL_PROVIDER=openai` needs `OPENAI_API_KEY` |
 
 ## 7. Non-functional requirements
 

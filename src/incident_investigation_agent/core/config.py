@@ -41,6 +41,27 @@ def _decimal_env(name: str, default: str, high: str) -> Decimal:
     return value
 
 
+def _openai_base(raw: str, app_env: str) -> str | None:
+    """An https API base. Local compose may use localhost. A password in the URL is refused."""
+    import re
+
+    text = raw.strip().rstrip("/")
+    if not text:
+        return None
+    authority = text.split("://", 1)[-1].split("/", 1)[0]
+    if "@" in authority:
+        return None
+    https = re.compile(
+        r"^https://[A-Za-z0-9.-]+(?::[0-9]+)?(?:/[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]*)?$"
+    )
+    local = re.compile(r"^http://(?:127\.0\.0\.1|localhost)(?::[0-9]+)?(?:/.*)?$")
+    if https.fullmatch(text):
+        return text
+    if app_env != "prod" and local.fullmatch(text):
+        return text
+    return None
+
+
 def parse_connectors(raw: str) -> tuple[str, ...]:
     from incident_investigation_agent.infrastructure.connectors.catalog import known_names
 
@@ -176,6 +197,9 @@ class Settings:
     openrouter_api_key: str = ""
     openrouter_model: str = "openrouter/free"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    openai_base_url: str = ""
     change_dir: Path = Path("examples/changes")
     nats_url: str = ""
     trace_url: str = ""
@@ -204,14 +228,16 @@ class Settings:
             return self.ollama_model
         if self.model_provider == "openrouter":
             return self.openrouter_model
+        if self.model_provider == "openai":
+            return self.openai_model
         return self.bedrock_model_id
 
     @classmethod
     def from_env(cls) -> Settings:
         provider = _env("MODEL_PROVIDER", "bedrock").lower()
-        if provider not in {"bedrock", "ollama", "openrouter"}:
+        if provider not in {"bedrock", "ollama", "openrouter", "openai"}:
             raise ValueError(
-                "MODEL_PROVIDER must be 'bedrock', 'ollama', or 'openrouter', "
+                "MODEL_PROVIDER must be 'bedrock', 'ollama', 'openrouter', or 'openai', "
                 f"got {provider!r}"
             )
         openrouter_key = _env("OPENROUTER_API_KEY", "")
@@ -219,6 +245,13 @@ class Settings:
             raise ValueError(
                 "OPENROUTER_API_KEY is required when MODEL_PROVIDER=openrouter."
             )
+        openai_key = _env("OPENAI_API_KEY", "")
+        if provider == "openai" and not openai_key:
+            raise ValueError("OPENAI_API_KEY is required when MODEL_PROVIDER=openai.")
+        openai_base = _env("OPENAI_BASE_URL", "").rstrip("/")
+        if provider == "openai" and openai_base:
+            if _openai_base(openai_base, _env("APP_ENV", "local").lower()) is None:
+                raise ValueError("OPENAI_BASE_URL must be https, so it was not used.")
         auth_mode = _env("AUTH_MODE", "oidc").lower()
         if auth_mode not in {"oidc", "dev"}:
             raise ValueError("AUTH_MODE must be 'oidc' or 'dev', " f"got {auth_mode!r}")
@@ -267,6 +300,9 @@ class Settings:
             openrouter_base_url=_env(
                 "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
             ).rstrip("/"),
+            openai_api_key=openai_key,
+            openai_model=_env("OPENAI_MODEL", "gpt-4o-mini"),
+            openai_base_url=openai_base,
             aws_region=_env("AWS_REGION", "us-west-2"),
             aws_endpoint_url=_env("AWS_ENDPOINT_URL", ""),
             log_dir=Path(_env("LOG_DIR", "examples/logs")),

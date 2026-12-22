@@ -22,7 +22,7 @@ from opentelemetry.trace import Status, StatusCode
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 _SERVICE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,118}$")
 _TOOL = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
-_PROVIDER = frozenset({"bedrock", "ollama", "openrouter"})
+_PROVIDER = frozenset({"bedrock", "ollama", "openrouter", "openai"})
 _TOOL_STATUS = frozenset({"completed", "failed", "replayed", "limited", "refused"})
 
 _provider: TracerProvider | None = None
