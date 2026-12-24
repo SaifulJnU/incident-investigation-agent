@@ -159,3 +159,53 @@ def test_the_model_run_asks_ollama_once_per_case(monkeypatch):
     assert attempts["checkout-vault-timeout"].cited
     assert attempts["missing-billing-logs"].hypothesis
     assert attempts["missing-billing-logs"].cited == ()
+
+
+def test_a_timed_out_model_call_is_tried_once_more(monkeypatch):
+    from incident_investigation_agent.eval import model as model_mod
+
+    calls = {"n": 0}
+
+    def fake_generate(host, name, prompt):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return None, None, True
+        return "Leading cause: card vault timeout.", 12, False
+
+    monkeypatch.setattr(model_mod, "_generate", fake_generate)
+    note, tokens = model_mod._complete("http://127.0.0.1:11434", "llama3.1", "prompt")
+    assert calls["n"] == 2
+    assert note == "Leading cause: card vault timeout."
+    assert tokens == 12
+
+
+def test_a_second_timeout_leaves_the_note_empty(monkeypatch):
+    from incident_investigation_agent.eval import model as model_mod
+
+    calls = {"n": 0}
+
+    def fake_generate(host, name, prompt):
+        calls["n"] += 1
+        return None, None, True
+
+    monkeypatch.setattr(model_mod, "_generate", fake_generate)
+    note, tokens = model_mod._complete("http://127.0.0.1:11434", "llama3.1", "prompt")
+    assert calls["n"] == 2
+    assert note is None
+    assert tokens is None
+
+
+def test_a_failed_model_call_that_did_not_time_out_is_not_retried(monkeypatch):
+    from incident_investigation_agent.eval import model as model_mod
+
+    calls = {"n": 0}
+
+    def fake_generate(host, name, prompt):
+        calls["n"] += 1
+        return None, None, False
+
+    monkeypatch.setattr(model_mod, "_generate", fake_generate)
+    note, tokens = model_mod._complete("http://127.0.0.1:11434", "llama3.1", "prompt")
+    assert calls["n"] == 1
+    assert note is None
+    assert tokens is None

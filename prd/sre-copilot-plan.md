@@ -52,7 +52,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | Status changes and tool steps are the audit trail. Markdown export includes both. The model transcript is not stored | `status_changes`, `tool_steps`, `services/export.py` |
 | A pull request for one commit is read by sha. Local compose reads `examples/changes`. The tool does not open, merge, or change a pull request | `connectors/github.py`, `examples/changes` |
 | A company supplies a dependency map with `SERVICE_DEPENDENCIES`. Names are never inferred. The map is a hint; a dependency is searchable only when it is named on the case | `domain/dependencies.py`, compose, `/api/auth/me` |
-| The evaluation command can score sample files (`--local`) or one Ollama note per case (`--model`). On 18 December 2026 that live run printed mean cause 0.15, evidence 1.00, tools 1.00, finish 1.00. It does not claim a change in time to repair | `eval/`, `prd/eval-results-2026-12-17.json` |
+| The evaluation command can score sample files (`--local`) or one Ollama note per case (`--model`). A timed-out model call is tried once more. On 18 December 2026 that live run printed mean cause 0.15, evidence 1.00, tools 1.00, finish 1.00. It does not claim a change in time to repair | `eval/`, `prd/eval-results-2026-12-17.json` |
 | Tool timestamps become UTC timeline events. The gap between a commit and the first error after it is computed, and a different gap is dropped from the note | `timeline_events`, `services/timeline.py` |
 | React console: sign-in, case list, case sheet, Investigate, evidence, status | `web/src` |
 | Local stack, migrations, tests on GitHub Actions, and Prometheus text at `/metrics` | Compose, Alembic, `.github/workflows/tests.yml` |

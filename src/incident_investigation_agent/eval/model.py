@@ -70,7 +70,18 @@ def _one(
 
 
 def _complete(host: str, model: str, prompt: str) -> tuple[str | None, int | None]:
-    """One Ollama generate call. Empty when the host does not answer."""
+    """One Ollama generate call. A timeout is tried once more. Empty when the host does not answer."""
+    text, tokens, timed_out = _generate(host, model, prompt)
+    if text is not None or not timed_out:
+        return text, tokens
+    print("  model call timed out; trying once more", flush=True)
+    text, tokens, _again = _generate(host, model, prompt)
+    return text, tokens
+
+
+def _generate(
+    host: str, model: str, prompt: str
+) -> tuple[str | None, int | None, bool]:
     url = host.rstrip("/") + "/api/generate"
     payload = json.dumps(
         {
@@ -91,15 +102,24 @@ def _complete(host: str, model: str, prompt: str) -> tuple[str | None, int | Non
             body = json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
         print(f"  model call failed: {exc.__class__.__name__}", flush=True)
-        return None, None
+        return None, None, _timed_out(exc)
     if not isinstance(body, dict):
-        return None, None
+        return None, None, False
     text = str(body.get("response") or "").strip()
     if not text:
-        return None, None
+        return None, None, False
     incoming = body.get("prompt_eval_count")
     outgoing = body.get("eval_count")
     tokens = None
     if isinstance(incoming, int) and isinstance(outgoing, int):
         tokens = incoming + outgoing
-    return text, tokens
+    return text, tokens, False
+
+
+def _timed_out(exc: BaseException) -> bool:
+    if isinstance(exc, TimeoutError):
+        return True
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, TimeoutError):
+        return True
+    return "timed out" in str(reason or exc).lower()

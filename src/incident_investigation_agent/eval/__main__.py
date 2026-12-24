@@ -7,7 +7,7 @@
 
 A missing results file prints the case list and does not invent a score.
 `--local` searches examples/ and leaves the hypothesis empty.
-`--model` calls the configured Ollama model against those same files.
+`--model` calls the configured Ollama model against those same files. A timeout is tried once more.
 """
 
 from __future__ import annotations
