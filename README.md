@@ -21,7 +21,9 @@ The worker searches and records. It cannot commit, push, restart, or roll back.
 
 Twenty labeled incidents live in the evaluation command. `python -m incident_investigation_agent.eval` lists them. `python -m incident_investigation_agent.eval --results runs.json` prints cause match, cited-evidence precision, tool choice, finish rate, unsupported findings, duration, and token cost when the file records it. `--local` searches the sample files with no model. `--model` asks Ollama for one short note over those same lines. A call that times out is tried once more. A second timeout leaves the note empty. Without a results file the command prints no score.
 
-On 18 December 2026, `python -m incident_investigation_agent.eval --model --write prd/eval-results-2026-12-17.json` used llama3.1 against `examples/` and printed mean cause 0.15, evidence 1.00, tools 1.00, finish 1.00, and unsupported findings 0.00. Mean duration was 58.44 seconds. Token cost was not reported. Ten of the twenty model calls timed out at 90 seconds and left an empty note, so cause stayed 0 on those rows. These figures are one live run. They are not a change in time to repair.
+On 25 December 2026, `python -m incident_investigation_agent.eval --model --write prd/eval-results-2026-12-25.json` used llama3.1 against `examples/` and printed mean cause 0.20, evidence 1.00, tools 1.00, finish 1.00, and unsupported findings 0.00. Mean duration was 10.90 seconds. Token cost was not reported. None of the twenty notes was empty. Four of the twenty causes matched. These figures are one live run. They are not a change in time to repair.
+
+The 18 December run is still in `prd/eval-results-2026-12-17.json`. That run printed mean cause 0.15. Ten of the twenty model calls timed out at 90 seconds and left an empty note.
 
 ## What you can measure
 

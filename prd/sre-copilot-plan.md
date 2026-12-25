@@ -52,7 +52,7 @@ Phase A stores a hypothesis that cites evidence. Phase B stores a UTC timeline a
 | Status changes and tool steps are the audit trail. Markdown export includes both. The model transcript is not stored | `status_changes`, `tool_steps`, `services/export.py` |
 | A pull request for one commit is read by sha. Local compose reads `examples/changes`. The tool does not open, merge, or change a pull request | `connectors/github.py`, `examples/changes` |
 | A company supplies a dependency map with `SERVICE_DEPENDENCIES`. Names are never inferred. The map is a hint; a dependency is searchable only when it is named on the case | `domain/dependencies.py`, compose, `/api/auth/me` |
-| The evaluation command can score sample files (`--local`) or one Ollama note per case (`--model`). A timed-out model call is tried once more. On 18 December 2026 that live run printed mean cause 0.15, evidence 1.00, tools 1.00, finish 1.00. It does not claim a change in time to repair | `eval/`, `prd/eval-results-2026-12-17.json` |
+| The evaluation command can score sample files (`--local`) or one Ollama note per case (`--model`). A timed-out model call is tried once more. On 25 December 2026 a live run printed mean cause 0.20, evidence 1.00, tools 1.00, finish 1.00, with no empty note. The 18 December run stays in its own file. Neither run claims a change in time to repair | `eval/`, `prd/eval-results-2026-12-25.json` |
 | Tool timestamps become UTC timeline events. The gap between a commit and the first error after it is computed, and a different gap is dropped from the note | `timeline_events`, `services/timeline.py` |
 | React console: sign-in, case list, case sheet, Investigate, evidence, status | `web/src` |
 | Local stack, migrations, tests on GitHub Actions, and Prometheus text at `/metrics` | Compose, Alembic, `.github/workflows/tests.yml` |
@@ -165,7 +165,7 @@ Done when the API is up, the worker is stopped, an Investigate still leaves a me
 
 ### Phase D — Measured quality
 
-Done. One live Ollama run over the twenty cases is recorded in `prd/eval-results-2026-12-17.json`.
+Done. The latest live Ollama run over the twenty cases is recorded in `prd/eval-results-2026-12-25.json`. The 18 December run stays in `prd/eval-results-2026-12-17.json`.
 
 - Twenty simulated incidents, each with the cause, the evidence that should be cited, and the tools that should be used. Include the sample checkout case, a missing source, a deploy with no matching logs, and a third-party outage.
 - Score cause match, cited-evidence precision, tool choice, finish rate, unsupported findings, and duration. Record token cost when the provider returns it.
